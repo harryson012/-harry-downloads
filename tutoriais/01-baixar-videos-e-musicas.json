@@ -22,28 +22,33 @@
   },
   {
    "t": 38.75,
+   "text": "Atalho: os botões de um clique já escolhem o formato e a qualidade para você, como Música para o carro, em MP3 na qualidade máxima, ou Vídeo para WhatsApp, leve para mandar no celular. Se o link já estiver colado, o download começa na hora.",
+   "max": 19.9
+  },
+  {
+   "t": 58.8,
    "text": "Para vídeos, escolha a qualidade. Aqui, vamos usar mil e oitenta pê, em Full HD.",
    "max": 7.1
   },
   {
-   "t": 46.0,
+   "t": 66.05,
    "text": "Se quiser, marque esta opção para baixar também a legenda em português, quando o vídeo tiver uma.",
    "max": 8.46
   },
   {
-   "t": 54.61,
+   "t": 74.66,
    "text": "Agora clique em Baixar agora. O download entra na fila, logo abaixo, e você acompanha o andamento ali e na barra de baixo.",
    "max": 10.46
   },
   {
-   "t": 65.22,
+   "t": 85.27,
    "text": "Quando termina, aparece um aviso do Windows no canto da tela. Os arquivos ficam na pasta Harry Downloads, dentro de Downloads.",
    "max": 10.78
   },
   {
-   "t": 76.15,
+   "t": 96.2,
    "text": "Dica: você também pode arrastar um link do navegador para a janela. Ou só copie o link e volte para o programa, que ele já aparece preenchido.",
-   "max": 13.83
+   "max": 13.85
   }
  ]
 }

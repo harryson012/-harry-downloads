@@ -380,7 +380,7 @@ function Handle-OwnerStats($m) {
     $max = 1; foreach ($x in $l) { if ($x.Zip + $x.Exe -gt $max) { $max = $x.Zip + $x.Exe } }
     $rows = foreach ($x in $l) {
         $d = ''; try { $d = ([datetime]$x.Data).ToLocalTime().ToString('dd/MM/yyyy HH:mm') } catch {}
-        [pscustomobject]@{ Versao = $x.Versao; Data = $d; Zip = $x.Zip; Exe = $x.Exe; Barra = [Math]::Max(2, [int](160 * ($x.Zip + $x.Exe) / $max)) }
+        [pscustomobject]@{ Versao = $x.Versao; Data = $d; Zip = $x.Zip; Exe = $x.Exe; Barra = "$([Math]::Max(2, [int](160 * ($x.Zip + $x.Exe) / $max)))" }
     }
     $ui.OwnList.ItemsSource = @($rows)
     $sumZip = ($l | ForEach-Object { $_.Zip } | Measure-Object -Sum).Sum

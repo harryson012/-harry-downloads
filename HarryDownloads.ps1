@@ -2852,7 +2852,7 @@ function Offer-Update([switch]$Manual) {
 
 # ---------- Tutoriais ----------
 $TutMeta = @(
-    @{ File = '01-baixar-videos-e-musicas.mp4'; Title = '1. Baixar vídeos e músicas'; Desc = 'Prévia do link, formato, qualidade, fila e aviso quando terminar.'; Dur = '1:30' },
+    @{ File = '01-baixar-videos-e-musicas.mp4'; Title = '1. Baixar vídeos e músicas'; Desc = 'Prévia do link, formato, qualidade, fila e aviso quando terminar.'; Dur = '1:50' },
     @{ File = '02-musicas-do-spotify.mp4'; Title = '2. Músicas do Spotify'; Desc = 'Músicas, álbuns e playlists, inclusive as com mais de 100 músicas.'; Dur = '1:11' },
     @{ File = '03-fila-playlists-e-trechos.mp4'; Title = '3. Fila, playlists e trechos'; Desc = 'Vários links de uma vez, escolher vídeos da playlist e baixar só um trecho.'; Dur = '0:52' },
     @{ File = '04-historico.mp4'; Title = '4. Histórico'; Desc = 'Procurar, tocar aqui dentro, abrir e baixar de novo o que você já baixou.'; Dur = '1:05' },
@@ -4996,7 +4996,7 @@ function Handle-OwnerStats($m) {
     $max = 1; foreach ($x in $l) { if ($x.Zip + $x.Exe -gt $max) { $max = $x.Zip + $x.Exe } }
     $rows = foreach ($x in $l) {
         $d = ''; try { $d = ([datetime]$x.Data).ToLocalTime().ToString('dd/MM/yyyy HH:mm') } catch {}
-        [pscustomobject]@{ Versao = $x.Versao; Data = $d; Zip = $x.Zip; Exe = $x.Exe; Barra = [Math]::Max(2, [int](160 * ($x.Zip + $x.Exe) / $max)) }
+        [pscustomobject]@{ Versao = $x.Versao; Data = $d; Zip = $x.Zip; Exe = $x.Exe; Barra = "$([Math]::Max(2, [int](160 * ($x.Zip + $x.Exe) / $max)))" }
     }
     $ui.OwnList.ItemsSource = @($rows)
     $sumZip = ($l | ForEach-Object { $_.Zip } | Measure-Object -Sum).Sum
