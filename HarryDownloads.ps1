@@ -687,7 +687,7 @@ try {
         $F = ''
         if ($Quality -and -not $social) { $F = "[height<=$Quality]" }
         if ($Mode -eq 'video') {
-            if ($sync.HasFF) { $fa = @('-f', "bv*$F+ba/b$F", '-S', 'ext:mp4:m4a', '--merge-output-format', 'mp4') }
+            if ($sync.HasFF) { $fa = @('-f', "bv*$F+ba/b$F/bv*+ba/b", '-S', 'ext:mp4:m4a', '--merge-output-format', 'mp4') }
             else { $fa = @('-f', "b$F/b") }
             if ($Subs) {
                 $fa += @('--write-subs', '--sub-langs', 'pt.*')
@@ -4166,27 +4166,28 @@ if ($SelfTest) {
         if ($env:HARRY_NETTEST -eq '1') {
             # Teste de download de verdade: 3 itens na fila, 3 ao mesmo tempo
             $script:Out = Join-Path $env:TEMP 'harry-downloads-teste'
+            $script:netOut = $out
             $script:Cfg.Parallel = 3; $script:Cfg.Organize = $true
             Start-Bg $JobTools @{ Deno = $false } 'tools'
-            foreach ($t in @(@('https://download.samplelib.com/mp4/sample-5s.mp4', 'video'), @('https://download.samplelib.com/mp4/sample-5s.mp4', 'mp3'), @('https://vimeo.com/76979871', 'mp3'))) {
+            foreach ($t in @(@('https://download.samplelib.com/mp4/sample-5s.mp4', 'video'), @('https://download.samplelib.com/mp4/sample-5s.mp4', 'mp3'), @('https://download.samplelib.com/mp4/sample-10s.mp4', 'm4a'))) {
                 Add-QueueItem (New-QItem $t[0] $t[1] '720' '192' $false $false $null $null $null "teste $($t[1])")
             }
             $script:netStart = Get-Date
-            $netTimer = New-Object System.Windows.Threading.DispatcherTimer
-            $netTimer.Interval = [TimeSpan]::FromSeconds(3)
-            $netTimer.Add_Tick({
+            $script:netTimer = New-Object System.Windows.Threading.DispatcherTimer
+            $script:netTimer.Interval = [TimeSpan]::FromSeconds(3)
+            $script:netTimer.Add_Tick({
                 $left = @($script:queue | Where-Object { $_.State -in @('pending', 'running') }).Count
                 if ($left -gt 0 -and ((Get-Date) - $script:netStart).TotalMinutes -lt 8) { return }
-                $netTimer.Stop()
+                $script:netTimer.Stop()
                 foreach ($q in $script:queue) { $script:selfLog.Add("DOWNLOAD $($q.State) | $($q.Kind) | $($q.Title) | $($q.Status)") }
                 if (Test-Path -LiteralPath $script:Out) { Get-ChildItem -LiteralPath $script:Out -Recurse -File | ForEach-Object { $script:selfLog.Add("ARQUIVO $($_.FullName.Substring($script:Out.Length)) ($($_.Length) bytes)") } }
                 $script:selfLog.Add('--- detalhes ---')
                 foreach ($l in ($ui.LogBox.Text -split "`r?`n" | Select-Object -Last 60)) { $script:selfLog.Add($l) }
                 $script:selfLog.Add("TOTAL_FALHAS=$($script:selfFail)")
-                [IO.File]::WriteAllLines($out, $script:selfLog, [Text.Encoding]::UTF8)
+                [IO.File]::WriteAllLines($script:netOut, $script:selfLog, [Text.Encoding]::UTF8)
                 Quit-App
             })
-            $netTimer.Start()
+            $script:netTimer.Start()
             $guard.Stop()
             return
         }
