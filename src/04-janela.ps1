@@ -175,9 +175,13 @@ try {
                   </ControlTemplate>
                 </ToggleButton.Template>
               </ToggleButton>
-              <ContentPresenter IsHitTestVisible="False" Margin="{TemplateBinding Padding}" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" VerticalAlignment="Center" HorizontalAlignment="Left" TextElement.Foreground="{TemplateBinding Foreground}" ClipToBounds="True" RecognizesAccessKey="False">
-                <ContentPresenter.Resources><Style TargetType="TextBlock"><Setter Property="TextTrimming" Value="CharacterEllipsis"/><Setter Property="Margin" Value="0,0,22,0"/></Style></ContentPresenter.Resources>
-              </ContentPresenter>
+              <Grid IsHitTestVisible="False" Margin="{TemplateBinding Padding}" VerticalAlignment="Center">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding SelectedItem.Tag, RelativeSource={RelativeSource TemplatedParent}, TargetNullValue='', FallbackValue=''}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource SecFgBrush}" VerticalAlignment="Center" Margin="0,0,8,0"><TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                <ContentPresenter IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" VerticalAlignment="Center" HorizontalAlignment="Left" Grid.Column="1" TextElement.Foreground="{TemplateBinding Foreground}" ClipToBounds="True" RecognizesAccessKey="False">
+                  <ContentPresenter.Resources><Style TargetType="TextBlock"><Setter Property="TextTrimming" Value="CharacterEllipsis"/><Setter Property="Margin" Value="0,0,22,0"/></Style></ContentPresenter.Resources>
+                </ContentPresenter>
+              </Grid>
               <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Slide">
                 <Border Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource InBrBrush}" BorderThickness="1" CornerRadius="8" Margin="0,3,0,0" Padding="4" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
                   <ScrollViewer SnapsToDevicePixels="True"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
@@ -198,9 +202,13 @@ try {
         <Setter.Value>
           <ControlTemplate TargetType="ComboBoxItem">
             <Border x:Name="bd" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}">
-              <ContentPresenter/>
+              <StackPanel Orientation="Horizontal">
+                <TextBlock x:Name="ico" Text="{TemplateBinding Tag}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Width="18" Margin="0,0,8,0" VerticalAlignment="Center" Foreground="{DynamicResource SecFgBrush}"/>
+                <ContentPresenter VerticalAlignment="Center"/>
+              </StackPanel>
             </Border>
             <ControlTemplate.Triggers>
+              <Trigger Property="Tag" Value="{x:Null}"><Setter TargetName="ico" Property="Visibility" Value="Collapsed"/></Trigger>
               <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="bd" Property="Background" Value="{DynamicResource SelBrush}"/></Trigger>
               <Trigger Property="IsSelected" Value="True"><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
             </ControlTemplate.Triggers>
@@ -267,9 +275,13 @@ try {
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="10" Padding="{TemplateBinding Padding}">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <TextBlock x:Name="ico" Text="{TemplateBinding Tag}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" FontSize="{TemplateBinding FontSize}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                <ContentPresenter VerticalAlignment="Center"/>
+              </StackPanel>
             </Border>
             <ControlTemplate.Triggers>
+              <Trigger Property="Tag" Value="{x:Null}"><Setter TargetName="ico" Property="Visibility" Value="Collapsed"/></Trigger>
               <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.88"/></Trigger>
               <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.72"/></Trigger>
               <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.4"/></Trigger>
@@ -437,7 +449,7 @@ try {
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <TextBox x:Name="UrlBox" Style="{StaticResource Input}"/>
-                <Button x:Name="PasteBtn" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Content="📋  Colar" Margin="10,0,0,0"/>
+                <Button x:Name="PasteBtn" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Tag="&#xE77F;" Content="Colar" Margin="10,0,0,0"/>
               </Grid>
               <TextBlock x:Name="SiteBadge" Margin="2,8,0,0" Foreground="{DynamicResource AccBrush}" FontWeight="SemiBold" TextWrapping="Wrap"/>
               <Border x:Name="PreviewCard" Visibility="Collapsed" Margin="0,12,0,0" Padding="10" CornerRadius="10" Background="{DynamicResource SelBrush}">
@@ -461,10 +473,10 @@ try {
               <TextBlock Text="Formato" Style="{StaticResource Label}" Margin="0,18,0,6"/>
               <WrapPanel Margin="0,0,0,10">
                   <TextBlock Text="Um clique:" Foreground="{DynamicResource SubBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                  <Button x:Name="ProfCarBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Margin="0,0,6,0" Content="🚗 Música para o carro" ToolTip="MP3 em qualidade máxima (320 kbps)"/>
-                  <Button x:Name="ProfPodBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Margin="0,0,6,0" Content="🎙 Podcast leve" ToolTip="MP3 pequeno (128 kbps), bom para falas"/>
-                  <Button x:Name="ProfWhatsBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Margin="0,0,6,0" Content="💬 Vídeo para WhatsApp" ToolTip="Vídeo MP4 em 480p, leve para mandar no WhatsApp"/>
-                  <Button x:Name="ProfBestBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Content="✨ Melhor qualidade" ToolTip="Vídeo na melhor qualidade disponível"/>
+                  <Button x:Name="ProfCarBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Margin="0,0,6,0" Tag="&#xE804;" Content="Música para o carro" ToolTip="MP3 em qualidade máxima (320 kbps)"/>
+                  <Button x:Name="ProfPodBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Margin="0,0,6,0" Tag="&#xE720;" Content="Podcast leve" ToolTip="MP3 pequeno (128 kbps), bom para falas"/>
+                  <Button x:Name="ProfWhatsBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Margin="0,0,6,0" Tag="&#xE8BD;" Content="Vídeo para WhatsApp" ToolTip="Vídeo MP4 em 480p, leve para mandar no WhatsApp"/>
+                  <Button x:Name="ProfBestBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Tag="&#xE734;" Content="Melhor qualidade" ToolTip="Vídeo na melhor qualidade disponível"/>
               </WrapPanel>
               <UniformGrid Columns="3">
                 <RadioButton x:Name="OptVideo" Style="{StaticResource CardOption}" IsChecked="True" Margin="0,0,8,0">
@@ -521,7 +533,7 @@ try {
                 </StackPanel>
               </WrapPanel>
               <StackPanel x:Name="ClipPanel" Margin="0,12,0,0">
-                <CheckBox x:Name="ClipChk" Content="✂  Baixar só um trecho"/>
+                <CheckBox x:Name="ClipChk" Content="Baixar só um trecho"/>
                 <StackPanel x:Name="ClipFields" Orientation="Horizontal" Margin="24,8,0,0" Visibility="Collapsed">
                   <TextBlock Text="De" VerticalAlignment="Center"/>
                   <TextBox x:Name="ClipStart" Style="{StaticResource SmallInput}" Width="80" Margin="8,0" Text="0:00"/>
@@ -547,7 +559,7 @@ try {
             </Grid>
           </Border>
 
-          <Button x:Name="DownloadBtn" Style="{StaticResource PrimaryBtn}" Content="⬇   Baixar agora" FontSize="16" Padding="40,14" HorizontalAlignment="Left" Margin="0,18,0,0"/>
+          <Button x:Name="DownloadBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE896;" Content="Baixar agora" FontSize="16" Padding="40,14" HorizontalAlignment="Left" Margin="0,18,0,0"/>
 
           <Border x:Name="QueueCard" Style="{StaticResource Card}" Margin="0,14,0,0" Padding="14" Visibility="Collapsed">
             <StackPanel>
@@ -573,7 +585,7 @@ try {
               <StackPanel Orientation="Horizontal" Margin="6,10,0,0">
                 <Button x:Name="QRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Remover selecionado"/>
                 <Button x:Name="QClearBtn" Style="{StaticResource SecondaryBtn}" Content="Limpar concluídos" Margin="8,0,0,0"/>
-                <Button x:Name="QOpenBtn" Style="{StaticResource SecondaryBtn}" Content="📂  Abrir pasta" Margin="8,0,0,0"/>
+                <Button x:Name="QOpenBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE838;" Content="Abrir pasta" Margin="8,0,0,0"/>
               </StackPanel>
             </StackPanel>
           </Border>
@@ -581,8 +593,8 @@ try {
           <Expander Header="Detalhes técnicos" Margin="0,18,0,0" Foreground="{DynamicResource SubBrush}">
             <StackPanel>
             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-              <Button x:Name="ReportBtn" Style="{StaticResource SecondaryBtn}" Content="🩺  Gerar relatório de erro (para enviar ao suporte)"/>
-              <Button x:Name="GhReportBtn" Style="{StaticResource SecondaryBtn}" Content="🐞  Relatar erro no GitHub" Margin="8,0,0,0"/>
+              <Button x:Name="ReportBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE9D9;" Content="Gerar relatório de erro (para enviar ao suporte)"/>
+              <Button x:Name="GhReportBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xEBE8;" Content="Relatar erro no GitHub" Margin="8,0,0,0"/>
             </StackPanel>
             <TextBox x:Name="LogBox" Height="170" Margin="0,8,0,0" IsReadOnly="True" FontFamily="Consolas" FontSize="12"
                      TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Background="{DynamicResource CardBrush}" Foreground="{DynamicResource InkBrush}" BorderBrush="{DynamicResource LineBrush}" Padding="8"/>
@@ -606,13 +618,13 @@ try {
             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <Grid>
               <TextBox x:Name="HistSearch" Style="{StaticResource Input}"/>
-              <TextBlock x:Name="HistSearchHint" Text="🔎  Procurar pelo nome..." Foreground="{DynamicResource SubBrush}" Margin="14,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+              <TextBlock x:Name="HistSearchHint" Foreground="{DynamicResource SubBrush}" Margin="14,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"><Run Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"/><Run Text="  Procurar pelo nome..."/></TextBlock>
             </Grid>
             <ComboBox x:Name="HistFilter" Grid.Column="1" Width="190" Margin="10,0,0,0" Padding="8,8" VerticalContentAlignment="Center">
               <ComboBoxItem Content="Tudo" IsSelected="True"/>
-              <ComboBoxItem Content="🎬  Vídeos"/>
-              <ComboBoxItem Content="🎵  Músicas"/>
-              <ComboBoxItem Content="🎞  Filmes e legendas"/>
+              <ComboBoxItem Tag="&#xE714;" Content="Vídeos"/>
+              <ComboBoxItem Tag="&#xEC4F;" Content="Músicas"/>
+              <ComboBoxItem Tag="&#xE8B2;" Content="Filmes e legendas"/>
             </ComboBox>
           </Grid>
         </StackPanel>
@@ -629,10 +641,10 @@ try {
         </Border>
         <WrapPanel Grid.Row="2" Margin="0,12,0,0">
           <Button x:Name="HPlayBtn" Style="{StaticResource PrimaryBtn}" Content="▶  Tocar aqui" Margin="0,0,8,0"/>
-          <Button x:Name="HOpenBtn" Style="{StaticResource SecondaryBtn}" Content="📄  Abrir arquivo" Margin="0,0,8,0"/>
-          <Button x:Name="HCanvaBtn" Style="{StaticResource SecondaryBtn}" Content="🎨  Usar no Canva" Margin="0,0,8,0"/>
-          <Button x:Name="HFolderBtn" Style="{StaticResource SecondaryBtn}" Content="📂  Mostrar na pasta" Margin="0,0,8,0"/>
-          <Button x:Name="HAgainBtn" Style="{StaticResource SecondaryBtn}" Content="⬇  Baixar de novo" Margin="0,0,8,0"/>
+          <Button x:Name="HOpenBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE8E5;" Content="Abrir arquivo" Margin="0,0,8,0"/>
+          <Button x:Name="HCanvaBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE790;" Content="Usar no Canva" Margin="0,0,8,0"/>
+          <Button x:Name="HFolderBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE838;" Content="Mostrar na pasta" Margin="0,0,8,0"/>
+          <Button x:Name="HAgainBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE896;" Content="Baixar de novo" Margin="0,0,8,0"/>
           <Button x:Name="HRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Remover do histórico" Margin="0,0,8,0"/>
           <Button x:Name="HClearBtn" Style="{StaticResource SecondaryBtn}" Content="Limpar histórico"/>
         </WrapPanel>
@@ -645,13 +657,13 @@ try {
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
               </Grid.ColumnDefinitions>
-              <Button x:Name="HPPauseBtn" Style="{StaticResource PrimaryBtn}" Content="⏸" Padding="14,8" MinWidth="48"/>
+              <Button x:Name="HPPauseBtn" Style="{StaticResource PrimaryBtn}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Content="&#xE769;" Padding="14,8" MinWidth="48"/>
               <StackPanel Grid.Column="1" Margin="12,0">
                 <TextBlock x:Name="HPTitle" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                 <Slider x:Name="HPSlider" Minimum="0" Maximum="1" IsMoveToPointEnabled="True" Margin="0,4,0,0"/>
               </StackPanel>
               <TextBlock x:Name="HPTime" Grid.Column="2" VerticalAlignment="Center" Foreground="{DynamicResource SubBrush}" FontSize="12" Margin="0,0,12,0" Text="0:00 / 0:00"/>
-              <Button x:Name="HPCloseBtn" Grid.Column="3" Style="{StaticResource SecondaryBtn}" Content="✖  Fechar"/>
+              <Button x:Name="HPCloseBtn" Grid.Column="3" Style="{StaticResource SecondaryBtn}" Tag="&#xE711;" Content="Fechar"/>
             </Grid>
           </StackPanel>
         </Border>
@@ -707,7 +719,7 @@ try {
           </ListView>
         </Border>
         <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,12,0,0">
-          <Button x:Name="OwnRefreshBtn" Style="{StaticResource PrimaryBtn}" Content="🔄  Atualizar números"/>
+          <Button x:Name="OwnRefreshBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE72C;" Content="Atualizar números"/>
           <Button x:Name="OwnHideBtn" Style="{StaticResource SecondaryBtn}" Content="Esconder esta aba" Margin="8,0,0,0"/>
           <TextBlock x:Name="OwnStatus" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="12,0,0,0"/>
         </StackPanel>
@@ -720,15 +732,18 @@ try {
           <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,18" TextWrapping="Wrap" Text="Mande arquivos grandes para qualquer pessoa: o programa envia para a internet e te dá um link para compartilhar. Quem receber só precisa abrir o link e baixar."/>
           <Border x:Name="SendDrop" Style="{StaticResource Card}" AllowDrop="True">
             <StackPanel>
-              <TextBlock Text="📁  Arraste arquivos ou pastas para cá" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,6,0,4"/>
+              <TextBlock Text="&#xE898;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="30" Foreground="{DynamicResource SecFgBrush}" HorizontalAlignment="Center" Margin="0,4,0,6"/>
+                <TextBlock Text="Arraste arquivos ou pastas para cá" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,4"/>
               <TextBlock Text="ou escolha aqui:" Style="{StaticResource Sub}" HorizontalAlignment="Center"/>
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,12">
-                <Button x:Name="SendAddFilesBtn" Style="{StaticResource SecondaryBtn}" Content="➕  Adicionar arquivos"/>
-                <Button x:Name="SendAddFolderBtn" Style="{StaticResource SecondaryBtn}" Content="📂  Adicionar pasta" Margin="8,0,0,0"/>
+                <Button x:Name="SendAddFilesBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE710;" Content="Adicionar arquivos"/>
+                <Button x:Name="SendAddFolderBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE838;" Content="Adicionar pasta" Margin="8,0,0,0"/>
               </StackPanel>
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <ListBox x:Name="SendList" Height="120" DisplayMemberPath="Texto" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}" Background="Transparent" Foreground="{DynamicResource InkBrush}"/>
+                <ListBox x:Name="SendList" Height="120" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}" Background="Transparent" Foreground="{DynamicResource InkBrush}">
+                  <ListBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding Ico}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource SecFgBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding Texto}" VerticalAlignment="Center"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
+                </ListBox>
                 <Border Grid.Column="1" Width="170" Height="120" Margin="10,0,0,0" CornerRadius="8" Background="{DynamicResource SelBrush}" ClipToBounds="True">
                   <Grid>
                     <TextBlock x:Name="SendThumbText" Text="Clique num item&#x0a;para ver a prévia" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource SubBrush}" FontSize="12"/>
@@ -757,7 +772,7 @@ try {
                 <ComboBoxItem Content="1 hora (até 100 MB)"/>
               </ComboBox>
               <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
-                <Button x:Name="SendBtn" Style="{StaticResource PrimaryBtn}" Content="📤   Enviar e gerar o link"/>
+                <Button x:Name="SendBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE898;" Content="Enviar e gerar o link"/>
                 <Button x:Name="SendCancelBtn" Style="{StaticResource SecondaryBtn}" Content="Cancelar" Margin="8,0,0,0" Visibility="Collapsed"/>
               </StackPanel>
               <ProgressBar x:Name="SendProgress" Height="8" Margin="0,14,0,0" Minimum="0" Maximum="100" Foreground="{DynamicResource AccBrush}" Background="{DynamicResource TrackBrush}" BorderThickness="0" Visibility="Collapsed"/>
@@ -767,14 +782,14 @@ try {
           </Border>
           <Border x:Name="SendResult" Style="{StaticResource Card}" Margin="0,14,0,0" Visibility="Collapsed">
             <StackPanel>
-              <TextBlock Text="✅  Pronto! Compartilhe este link:" FontSize="16" FontWeight="SemiBold"/>
+              <TextBlock FontSize="16" FontWeight="SemiBold"><Run Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="{DynamicResource SecFgBrush}"/><Run Text="  Pronto! Compartilhe este link:"/></TextBlock>
               <TextBox x:Name="SendLink" Style="{StaticResource Input}" IsReadOnly="True" Margin="0,10,0,0" FontSize="14"/>
               <TextBlock x:Name="SendLinkInfo" Style="{StaticResource Sub}" Margin="0,6,0,0" TextWrapping="Wrap"/>
               <WrapPanel Margin="0,12,0,0">
-                <Button x:Name="SendCopyBtn" Style="{StaticResource PrimaryBtn}" Content="📋  Copiar link" Margin="0,0,8,6"/>
-                <Button x:Name="SendMailBtn" Style="{StaticResource SecondaryBtn}" Content="✉  Enviar por e-mail" Margin="0,0,8,6"/>
-                <Button x:Name="SendWhatsBtn" Style="{StaticResource SecondaryBtn}" Content="💬  Enviar no WhatsApp" Margin="0,0,8,6"/>
-                <Button x:Name="SendOpenBtn" Style="{StaticResource SecondaryBtn}" Content="🌐  Abrir o link" Margin="0,0,8,6"/>
+                <Button x:Name="SendCopyBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE8C8;" Content="Copiar link" Margin="0,0,8,6"/>
+                <Button x:Name="SendMailBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE715;" Content="Enviar por e-mail" Margin="0,0,8,6"/>
+                <Button x:Name="SendWhatsBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE8BD;" Content="Enviar no WhatsApp" Margin="0,0,8,6"/>
+                <Button x:Name="SendOpenBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE774;" Content="Abrir o link" Margin="0,0,8,6"/>
               </WrapPanel>
             </StackPanel>
           </Border>
@@ -793,8 +808,8 @@ try {
                 </ListView.View>
               </ListView>
               <WrapPanel Margin="10,8,0,6">
-                <Button x:Name="SendHCopyBtn" Style="{StaticResource SecondaryBtn}" Content="📋  Copiar link" Margin="0,0,8,0"/>
-                <Button x:Name="SendHOpenBtn" Style="{StaticResource SecondaryBtn}" Content="🌐  Abrir" Margin="0,0,8,0"/>
+                <Button x:Name="SendHCopyBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE8C8;" Content="Copiar link" Margin="0,0,8,0"/>
+                <Button x:Name="SendHOpenBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE774;" Content="Abrir" Margin="0,0,8,0"/>
                 <Button x:Name="SendHRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Remover da lista"/>
               </WrapPanel>
             </StackPanel>
@@ -821,10 +836,10 @@ try {
               <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <TextBox x:Name="ChanUrl" Style="{StaticResource Input}"/>
               <ComboBox x:Name="ChanMode" Grid.Column="1" Width="190" Margin="10,0,0,0" Padding="8,8" VerticalContentAlignment="Center">
-                <ComboBoxItem Content="🎬  Vídeo (MP4)" IsSelected="True"/>
-                <ComboBoxItem Content="🎵  Só o áudio (MP3)"/>
+                <ComboBoxItem Tag="&#xE714;" Content="Vídeo (MP4)" IsSelected="True"/>
+                <ComboBoxItem Tag="&#xEC4F;" Content="Só o áudio (MP3)"/>
               </ComboBox>
-              <Button x:Name="ChanAddBtn" Grid.Column="2" Style="{StaticResource PrimaryBtn}" Content="➕  Seguir" Margin="10,0,0,0"/>
+              <Button x:Name="ChanAddBtn" Grid.Column="2" Style="{StaticResource PrimaryBtn}" Tag="&#xE710;" Content="Seguir" Margin="10,0,0,0"/>
             </Grid>
             <TextBlock x:Name="ChanInfo" Style="{StaticResource Sub}" Margin="2,8,0,0" TextWrapping="Wrap" Text="Exemplo: https://www.youtube.com/@nomedocanal"/>
           </StackPanel>
@@ -842,8 +857,8 @@ try {
           </ListView>
         </Border>
         <WrapPanel Grid.Row="3" Margin="0,12,0,0">
-          <Button x:Name="ChanCheckBtn" Style="{StaticResource PrimaryBtn}" Content="🔄  Verificar agora" Margin="0,0,8,0"/>
-          <Button x:Name="ChanOpenBtn" Style="{StaticResource SecondaryBtn}" Content="📂  Abrir pasta" Margin="0,0,8,0"/>
+          <Button x:Name="ChanCheckBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE72C;" Content="Verificar agora" Margin="0,0,8,0"/>
+          <Button x:Name="ChanOpenBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE838;" Content="Abrir pasta" Margin="0,0,8,0"/>
           <Button x:Name="ChanRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Deixar de seguir"/>
         </WrapPanel>
       </Grid>
@@ -869,17 +884,17 @@ try {
             </Grid.ColumnDefinitions>
             <TextBox x:Name="MovieQuery" Style="{StaticResource Input}"/>
             <ComboBox x:Name="CategoryBox" Grid.Column="1" Width="250" Margin="10,0,0,0" SelectedIndex="0" VerticalContentAlignment="Center" Padding="8,6">
-              <ComboBoxItem Content="🎬 Filmes clássicos"/>
-              <ComboBoxItem Content="📺 Séries de TV antigas"/>
-              <ComboBoxItem Content="✏ Desenhos e animação"/>
-              <ComboBoxItem Content="🎞 Cinema mudo"/>
-              <ComboBoxItem Content="👽 Terror e ficção científica"/>
-              <ComboBoxItem Content="🕵 Film noir"/>
-              <ComboBoxItem Content="📼 Filmes educativos e de época"/>
-              <ComboBoxItem Content="🔎 Tudo no Internet Archive"/>
-              <ComboBoxItem Content="🐵 Filmes abertos da Blender"/>
+              <ComboBoxItem Tag="&#xE8B2;" Content="Filmes clássicos"/>
+              <ComboBoxItem Tag="&#xE7F4;" Content="Séries de TV antigas"/>
+              <ComboBoxItem Tag="&#xE790;" Content="Desenhos e animação"/>
+              <ComboBoxItem Tag="&#xE714;" Content="Cinema mudo"/>
+              <ComboBoxItem Tag="&#xE8B2;" Content="Terror e ficção científica"/>
+              <ComboBoxItem Tag="&#xE8B2;" Content="Film noir"/>
+              <ComboBoxItem Tag="&#xE8F1;" Content="Filmes educativos e de época"/>
+              <ComboBoxItem Tag="&#xE721;" Content="Tudo no Internet Archive"/>
+              <ComboBoxItem Tag="&#xE790;" Content="Filmes abertos da Blender"/>
             </ComboBox>
-            <Button x:Name="SearchBtn" Grid.Column="2" Style="{StaticResource PrimaryBtn}" Content="🔍  Buscar" Margin="10,0,0,0"/>
+            <Button x:Name="SearchBtn" Grid.Column="2" Style="{StaticResource PrimaryBtn}" Tag="&#xE721;" Content="Buscar" Margin="10,0,0,0"/>
           </Grid>
         </Border>
         <Grid Grid.Row="2" Margin="0,14,0,0">
@@ -907,10 +922,10 @@ try {
                 <TextBlock x:Name="DetTitle" Text="Selecione um título" FontSize="18" FontWeight="Bold" TextWrapping="Wrap"/>
                 <TextBlock x:Name="DetInfo" Style="{StaticResource Sub}" FontSize="12" Margin="0,6,0,0"/>
                 <TextBlock x:Name="DetSubs" Foreground="{DynamicResource AccBrush}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8,0,0"/>
-                <Button x:Name="DetTorrentBtn" Style="{StaticResource PrimaryBtn}" Content="🧲  Baixar .torrent" Margin="0,14,0,0" IsEnabled="False"/>
-                <Button x:Name="DetSubsBtn" Style="{StaticResource SecondaryBtn}" Content="💬  Baixar legendas" Margin="0,8,0,0" IsEnabled="False"/>
-                <Button x:Name="DetVideoBtn" Style="{StaticResource SecondaryBtn}" Content="⬇  Baixar o vídeo direto" Margin="0,8,0,0" IsEnabled="False"/>
-                <Button x:Name="DetSiteBtn" Style="{StaticResource SecondaryBtn}" Content="🌐  Ver no archive.org" Margin="0,8,0,0" IsEnabled="False"/>
+                <Button x:Name="DetTorrentBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE896;" Content="Baixar .torrent" Margin="0,14,0,0" IsEnabled="False"/>
+                <Button x:Name="DetSubsBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE7F0;" Content="Baixar legendas" Margin="0,8,0,0" IsEnabled="False"/>
+                <Button x:Name="DetVideoBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE896;" Content="Baixar o vídeo direto" Margin="0,8,0,0" IsEnabled="False"/>
+                <Button x:Name="DetSiteBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE774;" Content="Ver no archive.org" Margin="0,8,0,0" IsEnabled="False"/>
                 <TextBlock x:Name="DetDesc" Style="{StaticResource Sub}" FontSize="13" Margin="0,14,0,0"/>
               </StackPanel>
             </ScrollViewer>
@@ -939,7 +954,7 @@ try {
               <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <TextBox x:Name="WatchQuery" Style="{StaticResource Input}"/>
-            <Button x:Name="WatchSearchBtn" Grid.Column="1" Style="{StaticResource PrimaryBtn}" Content="🔍  Buscar" Margin="10,0,0,0"/>
+            <Button x:Name="WatchSearchBtn" Grid.Column="1" Style="{StaticResource PrimaryBtn}" Tag="&#xE721;" Content="Buscar" Margin="10,0,0,0"/>
             <Button x:Name="JustWatchBtn" Grid.Column="2" Style="{StaticResource SecondaryBtn}" Content="Abrir no JustWatch" Margin="10,0,0,0"/>
           </Grid>
         </Border>
@@ -1013,13 +1028,13 @@ try {
                     <ColumnDefinition/>
                     <ColumnDefinition Width="Auto"/>
                   </Grid.ColumnDefinitions>
-                  <Button x:Name="TutPlayBtn" Style="{StaticResource PrimaryBtn}" Content="▶  Assistir" MinWidth="130"/>
+                  <Button x:Name="TutPlayBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE768;" Content="Assistir" MinWidth="130"/>
                   <Slider x:Name="TutSlider" Grid.Column="1" VerticalAlignment="Center" Margin="14,0" Minimum="0" Maximum="1" IsMoveToPointEnabled="True"/>
                   <TextBlock x:Name="TutTime" Grid.Column="2" VerticalAlignment="Center" Foreground="{DynamicResource SubBrush}" Text="0:00 / 0:00"/>
                 </Grid>
                 <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                   <Button x:Name="TutExternalBtn" Style="{StaticResource SecondaryBtn}" Content="Abrir no player do Windows"/>
-                  <Button x:Name="TutNarrBtn" Style="{StaticResource SecondaryBtn}" Content="🔊  Gerar narração de novo" Margin="8,0,0,0"/>
+                  <Button x:Name="TutNarrBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE767;" Content="Gerar narração de novo" Margin="8,0,0,0"/>
                 </StackPanel>
                 <TextBlock x:Name="TutNarrInfo" Style="{StaticResource Sub}" FontSize="12" Margin="0,8,0,0"/>
               </StackPanel>
@@ -1071,7 +1086,7 @@ try {
             <StackPanel>
               <TextBlock Style="{StaticResource Label}"><Run Text="&#xE7F0;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="{DynamicResource SecFgBrush}"/><Run Text="   Legendas em português (OpenSubtitles)"/></TextBlock>
               <TextBlock Style="{StaticResource Sub}" Text="Quando um filme não tiver legenda no acervo, o Harry Downloads busca uma em português no OpenSubtitles.com e baixa junto. Para isso é preciso uma chave de API gratuita: crie uma conta no site, abra a página de API (consumers) e crie uma chave. Usuário e senha são opcionais, mas aumentam o limite diário de downloads."/>
-              <Button x:Name="OsSiteBtn" Style="{StaticResource SecondaryBtn}" Content="🌐  Criar conta e chave grátis no OpenSubtitles" HorizontalAlignment="Left" Margin="0,10,0,14"/>
+              <Button x:Name="OsSiteBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE774;" Content="Criar conta e chave grátis no OpenSubtitles" HorizontalAlignment="Left" Margin="0,10,0,14"/>
               <TextBlock Text="Chave de API" Style="{StaticResource Label}"/>
               <TextBox x:Name="OsKeyBox" Style="{StaticResource Input}" Width="440" HorizontalAlignment="Left"/>
               <TextBlock Text="Usuário do OpenSubtitles (opcional)" Style="{StaticResource Label}" Margin="0,12,0,6"/>
@@ -1090,7 +1105,7 @@ try {
             <StackPanel>
               <TextBlock Style="{StaticResource Label}"><Run Text="&#xE7F4;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="{DynamicResource SecFgBrush}"/><Run Text="   Onde assistir (TMDB)"/></TextBlock>
               <TextBlock Style="{StaticResource Sub}" Text="Para a seção Onde assistir mostrar os serviços aqui dentro, é preciso uma chave gratuita do TMDB (The Movie Database): crie uma conta no site, abra Configurações > API e copie a 'Chave da API' ou o 'Token de leitura'. Sem a chave, o botão Abrir no JustWatch continua funcionando."/>
-              <Button x:Name="TmdbSiteBtn" Style="{StaticResource SecondaryBtn}" Content="🌐  Criar conta e chave grátis no TMDB" HorizontalAlignment="Left" Margin="0,10,0,14"/>
+              <Button x:Name="TmdbSiteBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE774;" Content="Criar conta e chave grátis no TMDB" HorizontalAlignment="Left" Margin="0,10,0,14"/>
               <TextBlock Text="Chave da API ou token de leitura" Style="{StaticResource Label}"/>
               <TextBox x:Name="TmdbKeyBox" Style="{StaticResource Input}" Width="440" HorizontalAlignment="Left"/>
               <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
@@ -1146,7 +1161,7 @@ try {
               <TextBlock Style="{StaticResource Label}"><Run Text="&#xE774;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="{DynamicResource SecFgBrush}"/><Run Text="   Atualização pela internet (GitHub)"/></TextBlock>
               <TextBlock Style="{StaticResource Sub}" Text="O programa verifica se há uma versão nova publicada no GitHub e se atualiza sozinho, sem você precisar baixar o .zip."/>
               <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                <Button x:Name="GhSaveBtn" Style="{StaticResource PrimaryBtn}" Content="🔄  Verificar atualizações agora"/>
+                <Button x:Name="GhSaveBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE72C;" Content="Verificar atualizações agora"/>
               </StackPanel>
               <TextBlock x:Name="GhSaved" Margin="0,8,0,0" Foreground="#2E9E5B" FontWeight="SemiBold" TextWrapping="Wrap"/>
             </StackPanel>
@@ -1156,8 +1171,8 @@ try {
               <TextBlock Style="{StaticResource Label}"><Run Text="&#xE74E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="{DynamicResource SecFgBrush}"/><Run Text="   Backup"/></TextBlock>
               <TextBlock Style="{StaticResource Sub}" Text="Guarde o histórico, os canais seguidos e as suas preferências em um arquivo, para ter uma cópia ou levar para outro computador."/>
               <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                <Button x:Name="BackupSaveBtn" Style="{StaticResource SecondaryBtn}" Content="💾  Salvar backup..."/>
-                <Button x:Name="BackupLoadBtn" Style="{StaticResource SecondaryBtn}" Content="📥  Restaurar backup..." Margin="8,0,0,0"/>
+                <Button x:Name="BackupSaveBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE74E;" Content="Salvar backup..."/>
+                <Button x:Name="BackupLoadBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE8B5;" Content="Restaurar backup..." Margin="8,0,0,0"/>
               </StackPanel>
             </StackPanel>
           </Border>
@@ -1166,9 +1181,9 @@ try {
               <TextBlock Style="{StaticResource Label}"><Run Text="&#xE946;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="{DynamicResource SecFgBrush}"/><Run Text="   Sobre"/></TextBlock>
               <TextBlock x:Name="AboutText" Style="{StaticResource Sub}"/>
               <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                <Button x:Name="SetReportBtn" Style="{StaticResource SecondaryBtn}" Content="🩺  Gerar relatório de erro"/>
-                <Button x:Name="GhReport2Btn" Style="{StaticResource SecondaryBtn}" Content="🐞  Relatar erro no GitHub" Margin="8,0,0,0"/>
-                <Button x:Name="NewsBtn" Style="{StaticResource SecondaryBtn}" Content="✨  Ver novidades" Margin="8,0,0,0"/>
+                <Button x:Name="SetReportBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE9D9;" Content="Gerar relatório de erro"/>
+                <Button x:Name="GhReport2Btn" Style="{StaticResource SecondaryBtn}" Tag="&#xEBE8;" Content="Relatar erro no GitHub" Margin="8,0,0,0"/>
+                <Button x:Name="NewsBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE734;" Content="Ver novidades" Margin="8,0,0,0"/>
                 <Button x:Name="UninstallBtn" Style="{StaticResource SecondaryBtn}" Content="Desinstalar o Harry Downloads" Margin="8,0,0,0"/>
               </StackPanel>
             </StackPanel>
@@ -1184,7 +1199,7 @@ try {
             <TextBlock x:Name="StatusText" Text="Pronto." FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
             <ProgressBar x:Name="Progress" Height="8" Margin="0,8,0,0" Minimum="0" Maximum="100" Foreground="{DynamicResource AccBrush}" Background="{DynamicResource TrackBrush}" BorderThickness="0"/>
           </StackPanel>
-          <Button x:Name="CancelBtn" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Content="✖  Cancelar" Margin="16,0,0,0" IsEnabled="False" VerticalAlignment="Center"/>
+          <Button x:Name="CancelBtn" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Tag="&#xE711;" Content="Cancelar" Margin="16,0,0,0" IsEnabled="False" VerticalAlignment="Center"/>
         </Grid>
       </Border>
     </Grid>
@@ -1197,6 +1212,16 @@ $ui = @{}
 foreach ($node in $xaml.SelectNodes("//*[@*[local-name()='Name']]")) {
     $n = $node.GetAttribute('Name', 'http://schemas.microsoft.com/winfx/2006/xaml')
     if ($n) { $ui[$n] = $win.FindName($n) }
+}
+# Ícones vetoriais (Segoe Fluent Icons / MDL2) nos botões: o glifo vai no Tag
+function Set-Btn($b, [int]$g, [string]$t) { $b.Tag = [string][char]$g; $b.Content = $t }
+function Set-IconText($tb, [int]$g, [string]$t, [double]$size = 0) {
+    $tb.Inlines.Clear()
+    $r = New-Object System.Windows.Documents.Run ([string][char]$g)
+    $r.FontFamily = New-Object System.Windows.Media.FontFamily 'Segoe Fluent Icons, Segoe MDL2 Assets'
+    if ($size -gt 0) { $r.FontSize = $size; $tb.Inlines.Add($r); $tb.Inlines.Add((New-Object System.Windows.Documents.LineBreak)) }
+    else { $tb.Inlines.Add($r); $t = "  $t" }
+    $tb.Inlines.Add((New-Object System.Windows.Documents.Run $t))
 }
 foreach ($ico in @($IconPath, (Join-Path $AppDir 'HarryDownloads.ico'))) {
     if (Test-Path -LiteralPath $ico) {

@@ -11,9 +11,13 @@ param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest)
 $script:t0 = [Diagnostics.Stopwatch]::StartNew()
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.11.0'
+$AppVersion = '1.11.1'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.11.1' = @(
+        'Os emojis que restavam viraram ícones nítidos: botões, listas de escolha, boas-vindas e novidades.',
+        'A lista de arquivos para enviar mostra ícones de pasta e de arquivo no mesmo estilo.'
+    )
     '1.11.0' = @(
         'Visual novo: ícones nítidos no menu e nos formatos, no lugar dos emojis.',
         'O menu mostra a aba aberta com uma barrinha na cor escolhida, e o logo ganhou um selo.',

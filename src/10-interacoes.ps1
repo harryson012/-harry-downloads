@@ -39,16 +39,16 @@ function Update-UrlUi {
     $script:site = if ($script:pasted) { 'Spotify' } elseif ($script:multi) { 'Multi' } elseif ($u) { Get-Site $u } else { '' }
     $ui.SiteBadge.Text = switch ($script:site) {
         'YouTube'   { '▶  YouTube detectado' }
-        'Instagram' { '📷  Instagram detectado: baixa na melhor qualidade disponível' }
-        'Twitter'   { '🐦  Twitter/X detectado: baixa na melhor qualidade disponível' }
-        'TikTok'    { '🎶  TikTok detectado: baixa na melhor qualidade disponível' }
-        'Facebook'  { '📘  Facebook detectado: baixa na melhor qualidade disponível (vídeos privados pedem login no navegador)' }
-        'SoundCloud' { if ($u -match '/sets/') { '☁  Playlist do SoundCloud detectada: as músicas vêm com capa e nome do artista' } else { '☁  SoundCloud detectado: a música vem com capa e nome do artista' } }
-        'Twitch'    { '🎮  Twitch detectado: vídeos salvos e clipes (para lives, use Cancelar quando quiser parar)' }
-        'Vimeo'     { '🎞  Vimeo detectado' }
-        'Spotify'   { if ($script:pasted) { '🎵  Lista do Spotify colada: as músicas vêm em MP3 (o áudio é buscado no YouTube)' } else { "🎵  Spotify detectado: as músicas vêm em MP3 (o áudio é buscado no YouTube).`nPlaylist com mais de 100 músicas? No app do Spotify, clique numa música, aperte Ctrl+A e Ctrl+C, e cole aqui." } }
-        'Outro'     { if ($u -match '^https?://') { '🌐  Outro site: vamos tentar mesmo assim' } else { '' } }
-        'Multi'     { "🔗  $(@($script:multi).Count) links: cada um entra na fila com o formato escolhido abaixo" }
+        'Instagram' { 'Instagram detectado: baixa na melhor qualidade disponível' }
+        'Twitter'   { 'Twitter/X detectado: baixa na melhor qualidade disponível' }
+        'TikTok'    { 'TikTok detectado: baixa na melhor qualidade disponível' }
+        'Facebook'  { 'Facebook detectado: baixa na melhor qualidade disponível (vídeos privados pedem login no navegador)' }
+        'SoundCloud' { if ($u -match '/sets/') { 'Playlist do SoundCloud detectada: as músicas vêm com capa e nome do artista' } else { 'SoundCloud detectado: a música vem com capa e nome do artista' } }
+        'Twitch'    { 'Twitch detectado: vídeos salvos e clipes (para lives, use Cancelar quando quiser parar)' }
+        'Vimeo'     { 'Vimeo detectado' }
+        'Spotify'   { if ($script:pasted) { 'Lista do Spotify colada: as músicas vêm em MP3 (o áudio é buscado no YouTube)' } else { "Spotify detectado: as músicas vêm em MP3 (o áudio é buscado no YouTube).`nPlaylist com mais de 100 músicas? No app do Spotify, clique numa música, aperte Ctrl+A e Ctrl+C, e cole aqui." } }
+        'Outro'     { if ($u -match '^https?://') { 'Outro site: vamos tentar mesmo assim' } else { '' } }
+        'Multi'     { "$(@($script:multi).Count) links: cada um entra na fila com o formato escolhido abaixo" }
         default     { '' }
     }
     $isSp = $script:site -eq 'Spotify'
@@ -69,7 +69,7 @@ $ui.OptMp3.Add_Checked({ Update-FormatUi })
 $ui.OptM4a.Add_Checked({ Update-FormatUi })
 
 function Show-Panel([string]$name) {
-    if ($name -ne 'PanelTutorials' -and $script:playing) { $ui.Player.Pause(); $script:playing = $false; $ui.TutPlayBtn.Content = '▶  Continuar' }
+    if ($name -ne 'PanelTutorials' -and $script:playing) { $ui.Player.Pause(); $script:playing = $false; Set-Btn $ui.TutPlayBtn 0xE768 'Continuar' }
     foreach ($pn in @('PanelDownload', 'PanelSend', 'PanelChannels', 'PanelHistory', 'PanelMovies', 'PanelWatch', 'PanelTutorials', 'PanelSettings', 'PanelOwner')) {
         $ui[$pn].Visibility = if ($pn -eq $name) { 'Visible' } else { 'Collapsed' }
     }
@@ -96,23 +96,23 @@ $ui.TutList.Add_SelectionChanged({
     $ui.Player.Stop()
     $ui.Player.Source = [Uri]$it.Path
     $ui.TutHint.Visibility = 'Collapsed'
-    if ($script:noAutoPlay) { $ui.TutPlayBtn.Content = '▶  Assistir'; return }
+    if ($script:noAutoPlay) { Set-Btn $ui.TutPlayBtn 0xE768 'Assistir'; return }
     $ui.Player.Play()
     $script:playing = $true
-    $ui.TutPlayBtn.Content = '❚❚  Pausar'
+    Set-Btn $ui.TutPlayBtn 0xE769 'Pausar'
 })
 $ui.TutPlayBtn.Add_Click({
     if (-not $ui.Player.Source) {
         if (@($ui.TutList.ItemsSource).Count -gt 0) { $ui.TutList.SelectedIndex = 0 }
         return
     }
-    if ($script:playing) { $ui.Player.Pause(); $script:playing = $false; $ui.TutPlayBtn.Content = '▶  Continuar' }
-    else { $ui.Player.Play(); $script:playing = $true; $ui.TutPlayBtn.Content = '❚❚  Pausar' }
+    if ($script:playing) { $ui.Player.Pause(); $script:playing = $false; Set-Btn $ui.TutPlayBtn 0xE768 'Continuar' }
+    else { $ui.Player.Play(); $script:playing = $true; Set-Btn $ui.TutPlayBtn 0xE769 'Pausar' }
 })
 $ui.Player.Add_MediaEnded({
     $ui.Player.Stop()
     $script:playing = $false
-    $ui.TutPlayBtn.Content = '▶  Assistir de novo'
+    Set-Btn $ui.TutPlayBtn 0xE768 'Assistir de novo'
     if ($script:reloadTut) {
         $script:reloadTut = $false
         $sel = $ui.TutList.SelectedIndex
@@ -122,7 +122,7 @@ $ui.Player.Add_MediaEnded({
 })
 $ui.Player.Add_MediaFailed({
     $script:playing = $false
-    $ui.TutPlayBtn.Content = '▶  Assistir'
+    Set-Btn $ui.TutPlayBtn 0xE768 'Assistir'
     $ui.TutHint.Visibility = 'Visible'
     $ui.TutHint.Text = 'Não consegui tocar o vídeo aqui dentro. Clique em "Abrir no player do Windows".'
 })
@@ -135,7 +135,7 @@ $ui.TutExternalBtn.Add_Click({
     $it = $ui.TutList.SelectedItem
     if (-not $it -and @($ui.TutList.ItemsSource).Count -gt 0) { $it = @($ui.TutList.ItemsSource)[0] }
     if ($it) {
-        if ($script:playing) { $ui.Player.Pause(); $script:playing = $false; $ui.TutPlayBtn.Content = '▶  Continuar' }
+        if ($script:playing) { $ui.Player.Pause(); $script:playing = $false; Set-Btn $ui.TutPlayBtn 0xE768 'Continuar' }
         Start-Process -FilePath $it.Path
     }
 })

@@ -37,7 +37,7 @@ function Play-Here($h) {
         Start-Process -FilePath $f
         return
     }
-    try { if ($script:playing) { $ui.Player.Pause(); $script:playing = $false; $ui.TutPlayBtn.Content = '▶  Continuar' } } catch {}
+    try { if ($script:playing) { $ui.Player.Pause(); $script:playing = $false; Set-Btn $ui.TutPlayBtn 0xE768 'Continuar' } } catch {}
     $ui.HVideoBox.Visibility = if ($ext -in $video) { 'Visible' } else { 'Collapsed' }
     $ui.HPlayerCard.Visibility = 'Visible'
     $ui.HPTitle.Text = "$($h.Titulo)"
@@ -45,20 +45,20 @@ function Play-Here($h) {
     $ui.HPlayer.Source = [Uri]$f
     $ui.HPlayer.Play()
     $script:HPlayerOn = $true
-    $ui.HPPauseBtn.Content = '⏸'
+    $ui.HPPauseBtn.Content = [string][char]0xE769
 }
 $ui.HPlayBtn.Add_Click({ $h = Get-HistSel; if ($h) { Play-Here $h } })
 $ui.HPPauseBtn.Add_Click({
     if (-not $ui.HPlayer.Source) { return }
-    if ($script:HPlayerOn) { $ui.HPlayer.Pause(); $script:HPlayerOn = $false; $ui.HPPauseBtn.Content = '▶' }
-    else { $ui.HPlayer.Play(); $script:HPlayerOn = $true; $ui.HPPauseBtn.Content = '⏸' }
+    if ($script:HPlayerOn) { $ui.HPlayer.Pause(); $script:HPlayerOn = $false; $ui.HPPauseBtn.Content = [string][char]0xE768 }
+    else { $ui.HPlayer.Play(); $script:HPlayerOn = $true; $ui.HPPauseBtn.Content = [string][char]0xE769 }
 })
 $ui.HPCloseBtn.Add_Click({
     try { $ui.HPlayer.Stop(); $ui.HPlayer.Close(); $ui.HPlayer.Source = $null } catch {}
     $script:HPlayerOn = $false
     $ui.HPlayerCard.Visibility = 'Collapsed'
 })
-$ui.HPlayer.Add_MediaEnded({ $ui.HPlayer.Stop(); $script:HPlayerOn = $false; $ui.HPPauseBtn.Content = '▶' })
+$ui.HPlayer.Add_MediaEnded({ $ui.HPlayer.Stop(); $script:HPlayerOn = $false; $ui.HPPauseBtn.Content = [string][char]0xE768 })
 $ui.HPlayer.Add_MediaFailed({ param($s, $e) $script:HPlayerOn = $false; [void](Show-Msg "Não consegui tocar esse arquivo aqui dentro ($($e.ErrorException.Message)). Use Abrir arquivo." 'Warning') })
 $ui.HPSlider.Add_PreviewMouseDown({ $script:hpDrag = $true })
 $ui.HPSlider.Add_PreviewMouseUp({ $script:hpDrag = $false; try { $ui.HPlayer.Position = [TimeSpan]::FromSeconds($ui.HPSlider.Value) } catch {} })

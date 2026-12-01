@@ -745,7 +745,7 @@ try {
     $wp = Invoke-Tmdb "$Id/watch/providers" ''
     $br = $wp.results.BR
     $linhas = @()
-    $tipos = [ordered]@{ flatrate = '📺 Assinatura'; free = '🆓 Grátis'; ads = '🆓 Grátis com anúncios'; rent = '💵 Aluguel'; buy = '🛒 Compra' }
+    $tipos = [ordered]@{ flatrate = 'Assinatura'; free = 'Grátis'; ads = 'Grátis com anúncios'; rent = 'Aluguel'; buy = 'Compra' }
     if ($br) {
         foreach ($k in $tipos.Keys) {
             $nomes = @($br.$k | ForEach-Object { $_.provider_name } | Select-Object -Unique)

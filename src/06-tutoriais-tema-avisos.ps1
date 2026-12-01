@@ -61,13 +61,13 @@ function Start-Narration([bool]$force) {
     if ($force) {
         try { $ui.Player.Stop(); $ui.Player.Close(); $ui.Player.Source = $null } catch {}
         $script:playing = $false
-        $ui.TutPlayBtn.Content = '▶  Assistir'
+        Set-Btn $ui.TutPlayBtn 0xE768 'Assistir'
         $ui.TutHint.Visibility = 'Visible'
         $ui.TutHint.Text = 'Gravando a narração...'
     }
     $script:narrRunning = $true
     $ui.TutNarrBtn.IsEnabled = $false
-    $ui.TutNarrInfo.Text = '🔊 Preparando a narração dos tutoriais (só na primeira vez, leva alguns minutos)...'
+    $ui.TutNarrInfo.Text = 'Preparando a narração dos tutoriais (só na primeira vez, leva alguns minutos)...'
     Start-Bg $JobNarrate @{ Files = @($TutMeta | ForEach-Object { $_.File }); Dir = (Get-TutDir); Force = $force }
 }
 function Format-Time([double]$sec) {
@@ -117,8 +117,8 @@ function Update-DetButtons {
     $free = -not $script:busy
     $ui.DetTorrentBtn.IsEnabled = $free -and $d -and $d.Torrent
     $ui.DetSubsBtn.IsEnabled    = $free -and $d
-    $ui.DetSiteBtn.Content      = if ($d -and $d.Src -eq 'yt') { '🌐  Ver no YouTube' } else { '🌐  Ver no archive.org' }
-    $ui.DetSubsBtn.Content      = if ($d -and @($d.Subs).Count -eq 0) { '💬  Buscar legenda em português' } else { '💬  Baixar legendas' }
+    $ui.DetSiteBtn.Content      = if ($d -and $d.Src -eq 'yt') { 'Ver no YouTube' } else { 'Ver no archive.org' }
+    $ui.DetSubsBtn.Content      = if ($d -and @($d.Subs).Count -eq 0) { 'Buscar legenda em português' } else { 'Baixar legendas' }
     $ui.DetVideoBtn.IsEnabled   = $free -and $d -and $d.Video
     $ui.DetSiteBtn.IsEnabled    = [bool]$d
 }
@@ -126,7 +126,7 @@ function Is-Downloading { return ($script:dlRunning -or $script:running.Count -g
 function Set-Busy([bool]$b) {
     $script:busy = $b -or (Is-Downloading)
     $b = $script:busy
-    $ui.DownloadBtn.Content = if (Is-Downloading) { '➕   Adicionar à fila' } else { '⬇   Baixar agora' }
+    if (Is-Downloading) { Set-Btn $ui.DownloadBtn 0xE710 'Adicionar à fila' } else { Set-Btn $ui.DownloadBtn 0xE896 'Baixar agora' }
     $ui.UpdateToolsBtn.IsEnabled = -not $b
     $ui.CancelBtn.IsEnabled = $b
     Update-DetButtons

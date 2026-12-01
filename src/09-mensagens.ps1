@@ -76,7 +76,7 @@ function Handle-Msg($m) {
             $script:archiveWhat = $null
             if ($m.Ok) {
                 $ui.Progress.Value = 100
-                $ui.StatusText.Text = "✅  $($m.Msg)"
+                $ui.StatusText.Text = "✔  $($m.Msg)"
                 Add-Log "OK: $($m.Msg)"
                 if ($m.OpenFile) {
                     try { Start-Process -FilePath $m.OpenFile }
@@ -102,12 +102,12 @@ function Handle-Msg($m) {
             elseif (@($m.Items).Count -eq 0) { $ui.ResultsInfo.Text = 'Nada encontrado. Tente outro nome (títulos em inglês costumam funcionar melhor) ou a categoria "Tudo".' }
             else { $ui.ResultsInfo.Text = "$(@($m.Items).Count) resultado(s). Clique em um título para ver os detalhes." }
         }
-        'narrprog' { $ui.TutNarrInfo.Text = "🔊 $($m.S)" }
+        'narrprog' { $ui.TutNarrInfo.Text = "$($m.S)" }
         'narr' {
             $script:narrRunning = $false
             $ui.TutNarrBtn.IsEnabled = $true
             if ($m.Ok) {
-                $ui.TutNarrInfo.Text = "🔊 Narração pronta (voz: $($m.Voice))."
+                $ui.TutNarrInfo.Text = "Narração pronta (voz: $($m.Voice))."
                 $sel = $ui.TutList.SelectedIndex
                 if (-not $script:playing) { Load-Tutorials; if ($sel -ge 0) { $script:noAutoPlay = $true; $ui.TutList.SelectedIndex = $sel; $script:noAutoPlay = $false } }
                 else { $script:reloadTut = $true }
@@ -143,11 +143,11 @@ function Handle-Msg($m) {
             $subs = @($m.Subs)
             if ($subs.Count -gt 0) {
                 $names = ($subs | ForEach-Object { [IO.Path]::GetFileName($_.Name) } | Select-Object -First 6) -join ', '
-                $ui.DetSubs.Text = "💬 $($subs.Count) legenda(s) disponível(is): $names"
+                $ui.DetSubs.Text = "$($subs.Count) legenda(s) disponível(is): $names"
             } else {
-                $ui.DetSubs.Text = if ($m.Src -eq 'yt') { '💬 A legenda em português vem junto com o filme, quando o vídeo tiver uma.' } elseif ($script:Os.ApiKey) { '💬 Sem legenda no acervo: a legenda em português será buscada no OpenSubtitles.' } else { '💬 Sem legenda no acervo. Configure o OpenSubtitles em Configurações para baixar uma em português.' }
+                $ui.DetSubs.Text = if ($m.Src -eq 'yt') { 'A legenda em português vem junto com o filme, quando o vídeo tiver uma.' } elseif ($script:Os.ApiKey) { 'Sem legenda no acervo: a legenda em português será buscada no OpenSubtitles.' } else { 'Sem legenda no acervo. Configure o OpenSubtitles em Configurações para baixar uma em português.' }
             }
-            if (-not $m.Torrent -and $m.Src -ne 'yt') { $ui.DetSubs.Text += "`n🧲 Sem arquivo .torrent para este título." }
+            if (-not $m.Torrent -and $m.Src -ne 'yt') { $ui.DetSubs.Text += "`nSem arquivo .torrent para este título." }
             $ui.DetDesc.Text = $m.Desc
             Update-DetButtons
         }

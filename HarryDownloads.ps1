@@ -11,9 +11,13 @@ param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest)
 $script:t0 = [Diagnostics.Stopwatch]::StartNew()
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.11.0'
+$AppVersion = '1.11.1'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.11.1' = @(
+        'Os emojis que restavam viraram ícones nítidos: botões, listas de escolha, boas-vindas e novidades.',
+        'A lista de arquivos para enviar mostra ícones de pasta e de arquivo no mesmo estilo.'
+    )
     '1.11.0' = @(
         'Visual novo: ícones nítidos no menu e nos formatos, no lugar dos emojis.',
         'O menu mostra a aba aberta com uma barrinha na cor escolhida, e o logo ganhou um selo.',
@@ -1499,7 +1503,7 @@ try {
     $wp = Invoke-Tmdb "$Id/watch/providers" ''
     $br = $wp.results.BR
     $linhas = @()
-    $tipos = [ordered]@{ flatrate = '📺 Assinatura'; free = '🆓 Grátis'; ads = '🆓 Grátis com anúncios'; rent = '💵 Aluguel'; buy = '🛒 Compra' }
+    $tipos = [ordered]@{ flatrate = 'Assinatura'; free = 'Grátis'; ads = 'Grátis com anúncios'; rent = 'Aluguel'; buy = 'Compra' }
     if ($br) {
         foreach ($k in $tipos.Keys) {
             $nomes = @($br.$k | ForEach-Object { $_.provider_name } | Select-Object -Unique)
@@ -1690,9 +1694,13 @@ try {
                   </ControlTemplate>
                 </ToggleButton.Template>
               </ToggleButton>
-              <ContentPresenter IsHitTestVisible="False" Margin="{TemplateBinding Padding}" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" VerticalAlignment="Center" HorizontalAlignment="Left" TextElement.Foreground="{TemplateBinding Foreground}" ClipToBounds="True" RecognizesAccessKey="False">
-                <ContentPresenter.Resources><Style TargetType="TextBlock"><Setter Property="TextTrimming" Value="CharacterEllipsis"/><Setter Property="Margin" Value="0,0,22,0"/></Style></ContentPresenter.Resources>
-              </ContentPresenter>
+              <Grid IsHitTestVisible="False" Margin="{TemplateBinding Padding}" VerticalAlignment="Center">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding SelectedItem.Tag, RelativeSource={RelativeSource TemplatedParent}, TargetNullValue='', FallbackValue=''}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource SecFgBrush}" VerticalAlignment="Center" Margin="0,0,8,0"><TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+                <ContentPresenter IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" VerticalAlignment="Center" HorizontalAlignment="Left" Grid.Column="1" TextElement.Foreground="{TemplateBinding Foreground}" ClipToBounds="True" RecognizesAccessKey="False">
+                  <ContentPresenter.Resources><Style TargetType="TextBlock"><Setter Property="TextTrimming" Value="CharacterEllipsis"/><Setter Property="Margin" Value="0,0,22,0"/></Style></ContentPresenter.Resources>
+                </ContentPresenter>
+              </Grid>
               <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Slide">
                 <Border Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource InBrBrush}" BorderThickness="1" CornerRadius="8" Margin="0,3,0,0" Padding="4" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
                   <ScrollViewer SnapsToDevicePixels="True"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
@@ -1713,9 +1721,13 @@ try {
         <Setter.Value>
           <ControlTemplate TargetType="ComboBoxItem">
             <Border x:Name="bd" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}">
-              <ContentPresenter/>
+              <StackPanel Orientation="Horizontal">
+                <TextBlock x:Name="ico" Text="{TemplateBinding Tag}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Width="18" Margin="0,0,8,0" VerticalAlignment="Center" Foreground="{DynamicResource SecFgBrush}"/>
+                <ContentPresenter VerticalAlignment="Center"/>
+              </StackPanel>
             </Border>
             <ControlTemplate.Triggers>
+              <Trigger Property="Tag" Value="{x:Null}"><Setter TargetName="ico" Property="Visibility" Value="Collapsed"/></Trigger>
               <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="bd" Property="Background" Value="{DynamicResource SelBrush}"/></Trigger>
               <Trigger Property="IsSelected" Value="True"><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
             </ControlTemplate.Triggers>
@@ -1782,9 +1794,13 @@ try {
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="10" Padding="{TemplateBinding Padding}">
-              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <TextBlock x:Name="ico" Text="{TemplateBinding Tag}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" FontSize="{TemplateBinding FontSize}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                <ContentPresenter VerticalAlignment="Center"/>
+              </StackPanel>
             </Border>
             <ControlTemplate.Triggers>
+              <Trigger Property="Tag" Value="{x:Null}"><Setter TargetName="ico" Property="Visibility" Value="Collapsed"/></Trigger>
               <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.88"/></Trigger>
               <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.72"/></Trigger>
               <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.4"/></Trigger>
@@ -1952,7 +1968,7 @@ try {
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <TextBox x:Name="UrlBox" Style="{StaticResource Input}"/>
-                <Button x:Name="PasteBtn" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Content="📋  Colar" Margin="10,0,0,0"/>
+                <Button x:Name="PasteBtn" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Tag="&#xE77F;" Content="Colar" Margin="10,0,0,0"/>
               </Grid>
               <TextBlock x:Name="SiteBadge" Margin="2,8,0,0" Foreground="{DynamicResource AccBrush}" FontWeight="SemiBold" TextWrapping="Wrap"/>
               <Border x:Name="PreviewCard" Visibility="Collapsed" Margin="0,12,0,0" Padding="10" CornerRadius="10" Background="{DynamicResource SelBrush}">
@@ -1976,10 +1992,10 @@ try {
               <TextBlock Text="Formato" Style="{StaticResource Label}" Margin="0,18,0,6"/>
               <WrapPanel Margin="0,0,0,10">
                   <TextBlock Text="Um clique:" Foreground="{DynamicResource SubBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                  <Button x:Name="ProfCarBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Margin="0,0,6,0" Content="🚗 Música para o carro" ToolTip="MP3 em qualidade máxima (320 kbps)"/>
-                  <Button x:Name="ProfPodBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Margin="0,0,6,0" Content="🎙 Podcast leve" ToolTip="MP3 pequeno (128 kbps), bom para falas"/>
-                  <Button x:Name="ProfWhatsBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Margin="0,0,6,0" Content="💬 Vídeo para WhatsApp" ToolTip="Vídeo MP4 em 480p, leve para mandar no WhatsApp"/>
-                  <Button x:Name="ProfBestBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Content="✨ Melhor qualidade" ToolTip="Vídeo na melhor qualidade disponível"/>
+                  <Button x:Name="ProfCarBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Margin="0,0,6,0" Tag="&#xE804;" Content="Música para o carro" ToolTip="MP3 em qualidade máxima (320 kbps)"/>
+                  <Button x:Name="ProfPodBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Margin="0,0,6,0" Tag="&#xE720;" Content="Podcast leve" ToolTip="MP3 pequeno (128 kbps), bom para falas"/>
+                  <Button x:Name="ProfWhatsBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Margin="0,0,6,0" Tag="&#xE8BD;" Content="Vídeo para WhatsApp" ToolTip="Vídeo MP4 em 480p, leve para mandar no WhatsApp"/>
+                  <Button x:Name="ProfBestBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Tag="&#xE734;" Content="Melhor qualidade" ToolTip="Vídeo na melhor qualidade disponível"/>
               </WrapPanel>
               <UniformGrid Columns="3">
                 <RadioButton x:Name="OptVideo" Style="{StaticResource CardOption}" IsChecked="True" Margin="0,0,8,0">
@@ -2036,7 +2052,7 @@ try {
                 </StackPanel>
               </WrapPanel>
               <StackPanel x:Name="ClipPanel" Margin="0,12,0,0">
-                <CheckBox x:Name="ClipChk" Content="✂  Baixar só um trecho"/>
+                <CheckBox x:Name="ClipChk" Content="Baixar só um trecho"/>
                 <StackPanel x:Name="ClipFields" Orientation="Horizontal" Margin="24,8,0,0" Visibility="Collapsed">
                   <TextBlock Text="De" VerticalAlignment="Center"/>
                   <TextBox x:Name="ClipStart" Style="{StaticResource SmallInput}" Width="80" Margin="8,0" Text="0:00"/>
@@ -2062,7 +2078,7 @@ try {
             </Grid>
           </Border>
 
-          <Button x:Name="DownloadBtn" Style="{StaticResource PrimaryBtn}" Content="⬇   Baixar agora" FontSize="16" Padding="40,14" HorizontalAlignment="Left" Margin="0,18,0,0"/>
+          <Button x:Name="DownloadBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE896;" Content="Baixar agora" FontSize="16" Padding="40,14" HorizontalAlignment="Left" Margin="0,18,0,0"/>
 
           <Border x:Name="QueueCard" Style="{StaticResource Card}" Margin="0,14,0,0" Padding="14" Visibility="Collapsed">
             <StackPanel>
@@ -2088,7 +2104,7 @@ try {
               <StackPanel Orientation="Horizontal" Margin="6,10,0,0">
                 <Button x:Name="QRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Remover selecionado"/>
                 <Button x:Name="QClearBtn" Style="{StaticResource SecondaryBtn}" Content="Limpar concluídos" Margin="8,0,0,0"/>
-                <Button x:Name="QOpenBtn" Style="{StaticResource SecondaryBtn}" Content="📂  Abrir pasta" Margin="8,0,0,0"/>
+                <Button x:Name="QOpenBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE838;" Content="Abrir pasta" Margin="8,0,0,0"/>
               </StackPanel>
             </StackPanel>
           </Border>
@@ -2096,8 +2112,8 @@ try {
           <Expander Header="Detalhes técnicos" Margin="0,18,0,0" Foreground="{DynamicResource SubBrush}">
             <StackPanel>
             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-              <Button x:Name="ReportBtn" Style="{StaticResource SecondaryBtn}" Content="🩺  Gerar relatório de erro (para enviar ao suporte)"/>
-              <Button x:Name="GhReportBtn" Style="{StaticResource SecondaryBtn}" Content="🐞  Relatar erro no GitHub" Margin="8,0,0,0"/>
+              <Button x:Name="ReportBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE9D9;" Content="Gerar relatório de erro (para enviar ao suporte)"/>
+              <Button x:Name="GhReportBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xEBE8;" Content="Relatar erro no GitHub" Margin="8,0,0,0"/>
             </StackPanel>
             <TextBox x:Name="LogBox" Height="170" Margin="0,8,0,0" IsReadOnly="True" FontFamily="Consolas" FontSize="12"
                      TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Background="{DynamicResource CardBrush}" Foreground="{DynamicResource InkBrush}" BorderBrush="{DynamicResource LineBrush}" Padding="8"/>
@@ -2121,13 +2137,13 @@ try {
             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <Grid>
               <TextBox x:Name="HistSearch" Style="{StaticResource Input}"/>
-              <TextBlock x:Name="HistSearchHint" Text="🔎  Procurar pelo nome..." Foreground="{DynamicResource SubBrush}" Margin="14,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+              <TextBlock x:Name="HistSearchHint" Foreground="{DynamicResource SubBrush}" Margin="14,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"><Run Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"/><Run Text="  Procurar pelo nome..."/></TextBlock>
             </Grid>
             <ComboBox x:Name="HistFilter" Grid.Column="1" Width="190" Margin="10,0,0,0" Padding="8,8" VerticalContentAlignment="Center">
               <ComboBoxItem Content="Tudo" IsSelected="True"/>
-              <ComboBoxItem Content="🎬  Vídeos"/>
-              <ComboBoxItem Content="🎵  Músicas"/>
-              <ComboBoxItem Content="🎞  Filmes e legendas"/>
+              <ComboBoxItem Tag="&#xE714;" Content="Vídeos"/>
+              <ComboBoxItem Tag="&#xEC4F;" Content="Músicas"/>
+              <ComboBoxItem Tag="&#xE8B2;" Content="Filmes e legendas"/>
             </ComboBox>
           </Grid>
         </StackPanel>
@@ -2144,10 +2160,10 @@ try {
         </Border>
         <WrapPanel Grid.Row="2" Margin="0,12,0,0">
           <Button x:Name="HPlayBtn" Style="{StaticResource PrimaryBtn}" Content="▶  Tocar aqui" Margin="0,0,8,0"/>
-          <Button x:Name="HOpenBtn" Style="{StaticResource SecondaryBtn}" Content="📄  Abrir arquivo" Margin="0,0,8,0"/>
-          <Button x:Name="HCanvaBtn" Style="{StaticResource SecondaryBtn}" Content="🎨  Usar no Canva" Margin="0,0,8,0"/>
-          <Button x:Name="HFolderBtn" Style="{StaticResource SecondaryBtn}" Content="📂  Mostrar na pasta" Margin="0,0,8,0"/>
-          <Button x:Name="HAgainBtn" Style="{StaticResource SecondaryBtn}" Content="⬇  Baixar de novo" Margin="0,0,8,0"/>
+          <Button x:Name="HOpenBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE8E5;" Content="Abrir arquivo" Margin="0,0,8,0"/>
+          <Button x:Name="HCanvaBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE790;" Content="Usar no Canva" Margin="0,0,8,0"/>
+          <Button x:Name="HFolderBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE838;" Content="Mostrar na pasta" Margin="0,0,8,0"/>
+          <Button x:Name="HAgainBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE896;" Content="Baixar de novo" Margin="0,0,8,0"/>
           <Button x:Name="HRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Remover do histórico" Margin="0,0,8,0"/>
           <Button x:Name="HClearBtn" Style="{StaticResource SecondaryBtn}" Content="Limpar histórico"/>
         </WrapPanel>
@@ -2160,13 +2176,13 @@ try {
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
               </Grid.ColumnDefinitions>
-              <Button x:Name="HPPauseBtn" Style="{StaticResource PrimaryBtn}" Content="⏸" Padding="14,8" MinWidth="48"/>
+              <Button x:Name="HPPauseBtn" Style="{StaticResource PrimaryBtn}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Content="&#xE769;" Padding="14,8" MinWidth="48"/>
               <StackPanel Grid.Column="1" Margin="12,0">
                 <TextBlock x:Name="HPTitle" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                 <Slider x:Name="HPSlider" Minimum="0" Maximum="1" IsMoveToPointEnabled="True" Margin="0,4,0,0"/>
               </StackPanel>
               <TextBlock x:Name="HPTime" Grid.Column="2" VerticalAlignment="Center" Foreground="{DynamicResource SubBrush}" FontSize="12" Margin="0,0,12,0" Text="0:00 / 0:00"/>
-              <Button x:Name="HPCloseBtn" Grid.Column="3" Style="{StaticResource SecondaryBtn}" Content="✖  Fechar"/>
+              <Button x:Name="HPCloseBtn" Grid.Column="3" Style="{StaticResource SecondaryBtn}" Tag="&#xE711;" Content="Fechar"/>
             </Grid>
           </StackPanel>
         </Border>
@@ -2222,7 +2238,7 @@ try {
           </ListView>
         </Border>
         <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,12,0,0">
-          <Button x:Name="OwnRefreshBtn" Style="{StaticResource PrimaryBtn}" Content="🔄  Atualizar números"/>
+          <Button x:Name="OwnRefreshBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE72C;" Content="Atualizar números"/>
           <Button x:Name="OwnHideBtn" Style="{StaticResource SecondaryBtn}" Content="Esconder esta aba" Margin="8,0,0,0"/>
           <TextBlock x:Name="OwnStatus" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="12,0,0,0"/>
         </StackPanel>
@@ -2235,15 +2251,18 @@ try {
           <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,18" TextWrapping="Wrap" Text="Mande arquivos grandes para qualquer pessoa: o programa envia para a internet e te dá um link para compartilhar. Quem receber só precisa abrir o link e baixar."/>
           <Border x:Name="SendDrop" Style="{StaticResource Card}" AllowDrop="True">
             <StackPanel>
-              <TextBlock Text="📁  Arraste arquivos ou pastas para cá" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,6,0,4"/>
+              <TextBlock Text="&#xE898;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="30" Foreground="{DynamicResource SecFgBrush}" HorizontalAlignment="Center" Margin="0,4,0,6"/>
+                <TextBlock Text="Arraste arquivos ou pastas para cá" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,4"/>
               <TextBlock Text="ou escolha aqui:" Style="{StaticResource Sub}" HorizontalAlignment="Center"/>
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,12">
-                <Button x:Name="SendAddFilesBtn" Style="{StaticResource SecondaryBtn}" Content="➕  Adicionar arquivos"/>
-                <Button x:Name="SendAddFolderBtn" Style="{StaticResource SecondaryBtn}" Content="📂  Adicionar pasta" Margin="8,0,0,0"/>
+                <Button x:Name="SendAddFilesBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE710;" Content="Adicionar arquivos"/>
+                <Button x:Name="SendAddFolderBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE838;" Content="Adicionar pasta" Margin="8,0,0,0"/>
               </StackPanel>
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <ListBox x:Name="SendList" Height="120" DisplayMemberPath="Texto" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}" Background="Transparent" Foreground="{DynamicResource InkBrush}"/>
+                <ListBox x:Name="SendList" Height="120" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}" Background="Transparent" Foreground="{DynamicResource InkBrush}">
+                  <ListBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding Ico}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource SecFgBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding Texto}" VerticalAlignment="Center"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
+                </ListBox>
                 <Border Grid.Column="1" Width="170" Height="120" Margin="10,0,0,0" CornerRadius="8" Background="{DynamicResource SelBrush}" ClipToBounds="True">
                   <Grid>
                     <TextBlock x:Name="SendThumbText" Text="Clique num item&#x0a;para ver a prévia" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource SubBrush}" FontSize="12"/>
@@ -2272,7 +2291,7 @@ try {
                 <ComboBoxItem Content="1 hora (até 100 MB)"/>
               </ComboBox>
               <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
-                <Button x:Name="SendBtn" Style="{StaticResource PrimaryBtn}" Content="📤   Enviar e gerar o link"/>
+                <Button x:Name="SendBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE898;" Content="Enviar e gerar o link"/>
                 <Button x:Name="SendCancelBtn" Style="{StaticResource SecondaryBtn}" Content="Cancelar" Margin="8,0,0,0" Visibility="Collapsed"/>
               </StackPanel>
               <ProgressBar x:Name="SendProgress" Height="8" Margin="0,14,0,0" Minimum="0" Maximum="100" Foreground="{DynamicResource AccBrush}" Background="{DynamicResource TrackBrush}" BorderThickness="0" Visibility="Collapsed"/>
@@ -2282,14 +2301,14 @@ try {
           </Border>
           <Border x:Name="SendResult" Style="{StaticResource Card}" Margin="0,14,0,0" Visibility="Collapsed">
             <StackPanel>
-              <TextBlock Text="✅  Pronto! Compartilhe este link:" FontSize="16" FontWeight="SemiBold"/>
+              <TextBlock FontSize="16" FontWeight="SemiBold"><Run Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="{DynamicResource SecFgBrush}"/><Run Text="  Pronto! Compartilhe este link:"/></TextBlock>
               <TextBox x:Name="SendLink" Style="{StaticResource Input}" IsReadOnly="True" Margin="0,10,0,0" FontSize="14"/>
               <TextBlock x:Name="SendLinkInfo" Style="{StaticResource Sub}" Margin="0,6,0,0" TextWrapping="Wrap"/>
               <WrapPanel Margin="0,12,0,0">
-                <Button x:Name="SendCopyBtn" Style="{StaticResource PrimaryBtn}" Content="📋  Copiar link" Margin="0,0,8,6"/>
-                <Button x:Name="SendMailBtn" Style="{StaticResource SecondaryBtn}" Content="✉  Enviar por e-mail" Margin="0,0,8,6"/>
-                <Button x:Name="SendWhatsBtn" Style="{StaticResource SecondaryBtn}" Content="💬  Enviar no WhatsApp" Margin="0,0,8,6"/>
-                <Button x:Name="SendOpenBtn" Style="{StaticResource SecondaryBtn}" Content="🌐  Abrir o link" Margin="0,0,8,6"/>
+                <Button x:Name="SendCopyBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE8C8;" Content="Copiar link" Margin="0,0,8,6"/>
+                <Button x:Name="SendMailBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE715;" Content="Enviar por e-mail" Margin="0,0,8,6"/>
+                <Button x:Name="SendWhatsBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE8BD;" Content="Enviar no WhatsApp" Margin="0,0,8,6"/>
+                <Button x:Name="SendOpenBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE774;" Content="Abrir o link" Margin="0,0,8,6"/>
               </WrapPanel>
             </StackPanel>
           </Border>
@@ -2308,8 +2327,8 @@ try {
                 </ListView.View>
               </ListView>
               <WrapPanel Margin="10,8,0,6">
-                <Button x:Name="SendHCopyBtn" Style="{StaticResource SecondaryBtn}" Content="📋  Copiar link" Margin="0,0,8,0"/>
-                <Button x:Name="SendHOpenBtn" Style="{StaticResource SecondaryBtn}" Content="🌐  Abrir" Margin="0,0,8,0"/>
+                <Button x:Name="SendHCopyBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE8C8;" Content="Copiar link" Margin="0,0,8,0"/>
+                <Button x:Name="SendHOpenBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE774;" Content="Abrir" Margin="0,0,8,0"/>
                 <Button x:Name="SendHRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Remover da lista"/>
               </WrapPanel>
             </StackPanel>
@@ -2336,10 +2355,10 @@ try {
               <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <TextBox x:Name="ChanUrl" Style="{StaticResource Input}"/>
               <ComboBox x:Name="ChanMode" Grid.Column="1" Width="190" Margin="10,0,0,0" Padding="8,8" VerticalContentAlignment="Center">
-                <ComboBoxItem Content="🎬  Vídeo (MP4)" IsSelected="True"/>
-                <ComboBoxItem Content="🎵  Só o áudio (MP3)"/>
+                <ComboBoxItem Tag="&#xE714;" Content="Vídeo (MP4)" IsSelected="True"/>
+                <ComboBoxItem Tag="&#xEC4F;" Content="Só o áudio (MP3)"/>
               </ComboBox>
-              <Button x:Name="ChanAddBtn" Grid.Column="2" Style="{StaticResource PrimaryBtn}" Content="➕  Seguir" Margin="10,0,0,0"/>
+              <Button x:Name="ChanAddBtn" Grid.Column="2" Style="{StaticResource PrimaryBtn}" Tag="&#xE710;" Content="Seguir" Margin="10,0,0,0"/>
             </Grid>
             <TextBlock x:Name="ChanInfo" Style="{StaticResource Sub}" Margin="2,8,0,0" TextWrapping="Wrap" Text="Exemplo: https://www.youtube.com/@nomedocanal"/>
           </StackPanel>
@@ -2357,8 +2376,8 @@ try {
           </ListView>
         </Border>
         <WrapPanel Grid.Row="3" Margin="0,12,0,0">
-          <Button x:Name="ChanCheckBtn" Style="{StaticResource PrimaryBtn}" Content="🔄  Verificar agora" Margin="0,0,8,0"/>
-          <Button x:Name="ChanOpenBtn" Style="{StaticResource SecondaryBtn}" Content="📂  Abrir pasta" Margin="0,0,8,0"/>
+          <Button x:Name="ChanCheckBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE72C;" Content="Verificar agora" Margin="0,0,8,0"/>
+          <Button x:Name="ChanOpenBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE838;" Content="Abrir pasta" Margin="0,0,8,0"/>
           <Button x:Name="ChanRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Deixar de seguir"/>
         </WrapPanel>
       </Grid>
@@ -2384,17 +2403,17 @@ try {
             </Grid.ColumnDefinitions>
             <TextBox x:Name="MovieQuery" Style="{StaticResource Input}"/>
             <ComboBox x:Name="CategoryBox" Grid.Column="1" Width="250" Margin="10,0,0,0" SelectedIndex="0" VerticalContentAlignment="Center" Padding="8,6">
-              <ComboBoxItem Content="🎬 Filmes clássicos"/>
-              <ComboBoxItem Content="📺 Séries de TV antigas"/>
-              <ComboBoxItem Content="✏ Desenhos e animação"/>
-              <ComboBoxItem Content="🎞 Cinema mudo"/>
-              <ComboBoxItem Content="👽 Terror e ficção científica"/>
-              <ComboBoxItem Content="🕵 Film noir"/>
-              <ComboBoxItem Content="📼 Filmes educativos e de época"/>
-              <ComboBoxItem Content="🔎 Tudo no Internet Archive"/>
-              <ComboBoxItem Content="🐵 Filmes abertos da Blender"/>
+              <ComboBoxItem Tag="&#xE8B2;" Content="Filmes clássicos"/>
+              <ComboBoxItem Tag="&#xE7F4;" Content="Séries de TV antigas"/>
+              <ComboBoxItem Tag="&#xE790;" Content="Desenhos e animação"/>
+              <ComboBoxItem Tag="&#xE714;" Content="Cinema mudo"/>
+              <ComboBoxItem Tag="&#xE8B2;" Content="Terror e ficção científica"/>
+              <ComboBoxItem Tag="&#xE8B2;" Content="Film noir"/>
+              <ComboBoxItem Tag="&#xE8F1;" Content="Filmes educativos e de época"/>
+              <ComboBoxItem Tag="&#xE721;" Content="Tudo no Internet Archive"/>
+              <ComboBoxItem Tag="&#xE790;" Content="Filmes abertos da Blender"/>
             </ComboBox>
-            <Button x:Name="SearchBtn" Grid.Column="2" Style="{StaticResource PrimaryBtn}" Content="🔍  Buscar" Margin="10,0,0,0"/>
+            <Button x:Name="SearchBtn" Grid.Column="2" Style="{StaticResource PrimaryBtn}" Tag="&#xE721;" Content="Buscar" Margin="10,0,0,0"/>
           </Grid>
         </Border>
         <Grid Grid.Row="2" Margin="0,14,0,0">
@@ -2422,10 +2441,10 @@ try {
                 <TextBlock x:Name="DetTitle" Text="Selecione um título" FontSize="18" FontWeight="Bold" TextWrapping="Wrap"/>
                 <TextBlock x:Name="DetInfo" Style="{StaticResource Sub}" FontSize="12" Margin="0,6,0,0"/>
                 <TextBlock x:Name="DetSubs" Foreground="{DynamicResource AccBrush}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8,0,0"/>
-                <Button x:Name="DetTorrentBtn" Style="{StaticResource PrimaryBtn}" Content="🧲  Baixar .torrent" Margin="0,14,0,0" IsEnabled="False"/>
-                <Button x:Name="DetSubsBtn" Style="{StaticResource SecondaryBtn}" Content="💬  Baixar legendas" Margin="0,8,0,0" IsEnabled="False"/>
-                <Button x:Name="DetVideoBtn" Style="{StaticResource SecondaryBtn}" Content="⬇  Baixar o vídeo direto" Margin="0,8,0,0" IsEnabled="False"/>
-                <Button x:Name="DetSiteBtn" Style="{StaticResource SecondaryBtn}" Content="🌐  Ver no archive.org" Margin="0,8,0,0" IsEnabled="False"/>
+                <Button x:Name="DetTorrentBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE896;" Content="Baixar .torrent" Margin="0,14,0,0" IsEnabled="False"/>
+                <Button x:Name="DetSubsBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE7F0;" Content="Baixar legendas" Margin="0,8,0,0" IsEnabled="False"/>
+                <Button x:Name="DetVideoBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE896;" Content="Baixar o vídeo direto" Margin="0,8,0,0" IsEnabled="False"/>
+                <Button x:Name="DetSiteBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE774;" Content="Ver no archive.org" Margin="0,8,0,0" IsEnabled="False"/>
                 <TextBlock x:Name="DetDesc" Style="{StaticResource Sub}" FontSize="13" Margin="0,14,0,0"/>
               </StackPanel>
             </ScrollViewer>
@@ -2454,7 +2473,7 @@ try {
               <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <TextBox x:Name="WatchQuery" Style="{StaticResource Input}"/>
-            <Button x:Name="WatchSearchBtn" Grid.Column="1" Style="{StaticResource PrimaryBtn}" Content="🔍  Buscar" Margin="10,0,0,0"/>
+            <Button x:Name="WatchSearchBtn" Grid.Column="1" Style="{StaticResource PrimaryBtn}" Tag="&#xE721;" Content="Buscar" Margin="10,0,0,0"/>
             <Button x:Name="JustWatchBtn" Grid.Column="2" Style="{StaticResource SecondaryBtn}" Content="Abrir no JustWatch" Margin="10,0,0,0"/>
           </Grid>
         </Border>
@@ -2528,13 +2547,13 @@ try {
                     <ColumnDefinition/>
                     <ColumnDefinition Width="Auto"/>
                   </Grid.ColumnDefinitions>
-                  <Button x:Name="TutPlayBtn" Style="{StaticResource PrimaryBtn}" Content="▶  Assistir" MinWidth="130"/>
+                  <Button x:Name="TutPlayBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE768;" Content="Assistir" MinWidth="130"/>
                   <Slider x:Name="TutSlider" Grid.Column="1" VerticalAlignment="Center" Margin="14,0" Minimum="0" Maximum="1" IsMoveToPointEnabled="True"/>
                   <TextBlock x:Name="TutTime" Grid.Column="2" VerticalAlignment="Center" Foreground="{DynamicResource SubBrush}" Text="0:00 / 0:00"/>
                 </Grid>
                 <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                   <Button x:Name="TutExternalBtn" Style="{StaticResource SecondaryBtn}" Content="Abrir no player do Windows"/>
-                  <Button x:Name="TutNarrBtn" Style="{StaticResource SecondaryBtn}" Content="🔊  Gerar narração de novo" Margin="8,0,0,0"/>
+                  <Button x:Name="TutNarrBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE767;" Content="Gerar narração de novo" Margin="8,0,0,0"/>
                 </StackPanel>
                 <TextBlock x:Name="TutNarrInfo" Style="{StaticResource Sub}" FontSize="12" Margin="0,8,0,0"/>
               </StackPanel>
@@ -2586,7 +2605,7 @@ try {
             <StackPanel>
               <TextBlock Style="{StaticResource Label}"><Run Text="&#xE7F0;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="{DynamicResource SecFgBrush}"/><Run Text="   Legendas em português (OpenSubtitles)"/></TextBlock>
               <TextBlock Style="{StaticResource Sub}" Text="Quando um filme não tiver legenda no acervo, o Harry Downloads busca uma em português no OpenSubtitles.com e baixa junto. Para isso é preciso uma chave de API gratuita: crie uma conta no site, abra a página de API (consumers) e crie uma chave. Usuário e senha são opcionais, mas aumentam o limite diário de downloads."/>
-              <Button x:Name="OsSiteBtn" Style="{StaticResource SecondaryBtn}" Content="🌐  Criar conta e chave grátis no OpenSubtitles" HorizontalAlignment="Left" Margin="0,10,0,14"/>
+              <Button x:Name="OsSiteBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE774;" Content="Criar conta e chave grátis no OpenSubtitles" HorizontalAlignment="Left" Margin="0,10,0,14"/>
               <TextBlock Text="Chave de API" Style="{StaticResource Label}"/>
               <TextBox x:Name="OsKeyBox" Style="{StaticResource Input}" Width="440" HorizontalAlignment="Left"/>
               <TextBlock Text="Usuário do OpenSubtitles (opcional)" Style="{StaticResource Label}" Margin="0,12,0,6"/>
@@ -2605,7 +2624,7 @@ try {
             <StackPanel>
               <TextBlock Style="{StaticResource Label}"><Run Text="&#xE7F4;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="{DynamicResource SecFgBrush}"/><Run Text="   Onde assistir (TMDB)"/></TextBlock>
               <TextBlock Style="{StaticResource Sub}" Text="Para a seção Onde assistir mostrar os serviços aqui dentro, é preciso uma chave gratuita do TMDB (The Movie Database): crie uma conta no site, abra Configurações > API e copie a 'Chave da API' ou o 'Token de leitura'. Sem a chave, o botão Abrir no JustWatch continua funcionando."/>
-              <Button x:Name="TmdbSiteBtn" Style="{StaticResource SecondaryBtn}" Content="🌐  Criar conta e chave grátis no TMDB" HorizontalAlignment="Left" Margin="0,10,0,14"/>
+              <Button x:Name="TmdbSiteBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE774;" Content="Criar conta e chave grátis no TMDB" HorizontalAlignment="Left" Margin="0,10,0,14"/>
               <TextBlock Text="Chave da API ou token de leitura" Style="{StaticResource Label}"/>
               <TextBox x:Name="TmdbKeyBox" Style="{StaticResource Input}" Width="440" HorizontalAlignment="Left"/>
               <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
@@ -2661,7 +2680,7 @@ try {
               <TextBlock Style="{StaticResource Label}"><Run Text="&#xE774;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="{DynamicResource SecFgBrush}"/><Run Text="   Atualização pela internet (GitHub)"/></TextBlock>
               <TextBlock Style="{StaticResource Sub}" Text="O programa verifica se há uma versão nova publicada no GitHub e se atualiza sozinho, sem você precisar baixar o .zip."/>
               <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                <Button x:Name="GhSaveBtn" Style="{StaticResource PrimaryBtn}" Content="🔄  Verificar atualizações agora"/>
+                <Button x:Name="GhSaveBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE72C;" Content="Verificar atualizações agora"/>
               </StackPanel>
               <TextBlock x:Name="GhSaved" Margin="0,8,0,0" Foreground="#2E9E5B" FontWeight="SemiBold" TextWrapping="Wrap"/>
             </StackPanel>
@@ -2671,8 +2690,8 @@ try {
               <TextBlock Style="{StaticResource Label}"><Run Text="&#xE74E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="{DynamicResource SecFgBrush}"/><Run Text="   Backup"/></TextBlock>
               <TextBlock Style="{StaticResource Sub}" Text="Guarde o histórico, os canais seguidos e as suas preferências em um arquivo, para ter uma cópia ou levar para outro computador."/>
               <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                <Button x:Name="BackupSaveBtn" Style="{StaticResource SecondaryBtn}" Content="💾  Salvar backup..."/>
-                <Button x:Name="BackupLoadBtn" Style="{StaticResource SecondaryBtn}" Content="📥  Restaurar backup..." Margin="8,0,0,0"/>
+                <Button x:Name="BackupSaveBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE74E;" Content="Salvar backup..."/>
+                <Button x:Name="BackupLoadBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE8B5;" Content="Restaurar backup..." Margin="8,0,0,0"/>
               </StackPanel>
             </StackPanel>
           </Border>
@@ -2681,9 +2700,9 @@ try {
               <TextBlock Style="{StaticResource Label}"><Run Text="&#xE946;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="{DynamicResource SecFgBrush}"/><Run Text="   Sobre"/></TextBlock>
               <TextBlock x:Name="AboutText" Style="{StaticResource Sub}"/>
               <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                <Button x:Name="SetReportBtn" Style="{StaticResource SecondaryBtn}" Content="🩺  Gerar relatório de erro"/>
-                <Button x:Name="GhReport2Btn" Style="{StaticResource SecondaryBtn}" Content="🐞  Relatar erro no GitHub" Margin="8,0,0,0"/>
-                <Button x:Name="NewsBtn" Style="{StaticResource SecondaryBtn}" Content="✨  Ver novidades" Margin="8,0,0,0"/>
+                <Button x:Name="SetReportBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE9D9;" Content="Gerar relatório de erro"/>
+                <Button x:Name="GhReport2Btn" Style="{StaticResource SecondaryBtn}" Tag="&#xEBE8;" Content="Relatar erro no GitHub" Margin="8,0,0,0"/>
+                <Button x:Name="NewsBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE734;" Content="Ver novidades" Margin="8,0,0,0"/>
                 <Button x:Name="UninstallBtn" Style="{StaticResource SecondaryBtn}" Content="Desinstalar o Harry Downloads" Margin="8,0,0,0"/>
               </StackPanel>
             </StackPanel>
@@ -2699,7 +2718,7 @@ try {
             <TextBlock x:Name="StatusText" Text="Pronto." FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
             <ProgressBar x:Name="Progress" Height="8" Margin="0,8,0,0" Minimum="0" Maximum="100" Foreground="{DynamicResource AccBrush}" Background="{DynamicResource TrackBrush}" BorderThickness="0"/>
           </StackPanel>
-          <Button x:Name="CancelBtn" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Content="✖  Cancelar" Margin="16,0,0,0" IsEnabled="False" VerticalAlignment="Center"/>
+          <Button x:Name="CancelBtn" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Tag="&#xE711;" Content="Cancelar" Margin="16,0,0,0" IsEnabled="False" VerticalAlignment="Center"/>
         </Grid>
       </Border>
     </Grid>
@@ -2712,6 +2731,16 @@ $ui = @{}
 foreach ($node in $xaml.SelectNodes("//*[@*[local-name()='Name']]")) {
     $n = $node.GetAttribute('Name', 'http://schemas.microsoft.com/winfx/2006/xaml')
     if ($n) { $ui[$n] = $win.FindName($n) }
+}
+# Ícones vetoriais (Segoe Fluent Icons / MDL2) nos botões: o glifo vai no Tag
+function Set-Btn($b, [int]$g, [string]$t) { $b.Tag = [string][char]$g; $b.Content = $t }
+function Set-IconText($tb, [int]$g, [string]$t, [double]$size = 0) {
+    $tb.Inlines.Clear()
+    $r = New-Object System.Windows.Documents.Run ([string][char]$g)
+    $r.FontFamily = New-Object System.Windows.Media.FontFamily 'Segoe Fluent Icons, Segoe MDL2 Assets'
+    if ($size -gt 0) { $r.FontSize = $size; $tb.Inlines.Add($r); $tb.Inlines.Add((New-Object System.Windows.Documents.LineBreak)) }
+    else { $tb.Inlines.Add($r); $t = "  $t" }
+    $tb.Inlines.Add((New-Object System.Windows.Documents.Run $t))
 }
 foreach ($ico in @($IconPath, (Join-Path $AppDir 'HarryDownloads.ico'))) {
     if (Test-Path -LiteralPath $ico) {
@@ -2948,13 +2977,13 @@ function Start-Narration([bool]$force) {
     if ($force) {
         try { $ui.Player.Stop(); $ui.Player.Close(); $ui.Player.Source = $null } catch {}
         $script:playing = $false
-        $ui.TutPlayBtn.Content = '▶  Assistir'
+        Set-Btn $ui.TutPlayBtn 0xE768 'Assistir'
         $ui.TutHint.Visibility = 'Visible'
         $ui.TutHint.Text = 'Gravando a narração...'
     }
     $script:narrRunning = $true
     $ui.TutNarrBtn.IsEnabled = $false
-    $ui.TutNarrInfo.Text = '🔊 Preparando a narração dos tutoriais (só na primeira vez, leva alguns minutos)...'
+    $ui.TutNarrInfo.Text = 'Preparando a narração dos tutoriais (só na primeira vez, leva alguns minutos)...'
     Start-Bg $JobNarrate @{ Files = @($TutMeta | ForEach-Object { $_.File }); Dir = (Get-TutDir); Force = $force }
 }
 function Format-Time([double]$sec) {
@@ -3004,8 +3033,8 @@ function Update-DetButtons {
     $free = -not $script:busy
     $ui.DetTorrentBtn.IsEnabled = $free -and $d -and $d.Torrent
     $ui.DetSubsBtn.IsEnabled    = $free -and $d
-    $ui.DetSiteBtn.Content      = if ($d -and $d.Src -eq 'yt') { '🌐  Ver no YouTube' } else { '🌐  Ver no archive.org' }
-    $ui.DetSubsBtn.Content      = if ($d -and @($d.Subs).Count -eq 0) { '💬  Buscar legenda em português' } else { '💬  Baixar legendas' }
+    $ui.DetSiteBtn.Content      = if ($d -and $d.Src -eq 'yt') { 'Ver no YouTube' } else { 'Ver no archive.org' }
+    $ui.DetSubsBtn.Content      = if ($d -and @($d.Subs).Count -eq 0) { 'Buscar legenda em português' } else { 'Baixar legendas' }
     $ui.DetVideoBtn.IsEnabled   = $free -and $d -and $d.Video
     $ui.DetSiteBtn.IsEnabled    = [bool]$d
 }
@@ -3013,7 +3042,7 @@ function Is-Downloading { return ($script:dlRunning -or $script:running.Count -g
 function Set-Busy([bool]$b) {
     $script:busy = $b -or (Is-Downloading)
     $b = $script:busy
-    $ui.DownloadBtn.Content = if (Is-Downloading) { '➕   Adicionar à fila' } else { '⬇   Baixar agora' }
+    if (Is-Downloading) { Set-Btn $ui.DownloadBtn 0xE710 'Adicionar à fila' } else { Set-Btn $ui.DownloadBtn 0xE896 'Baixar agora' }
     $ui.UpdateToolsBtn.IsEnabled = -not $b
     $ui.CancelBtn.IsEnabled = $b
     Update-DetButtons
@@ -3157,7 +3186,7 @@ function New-QItem($url, $mode, $q, $br, $pl, $subs, $items, $cs, $ce, $title) {
     elseif ($mode -eq 'video' -and $q -and $site -notin @('Instagram', 'Twitter', 'TikTok', 'Facebook')) { $k += " • $($q)p" }
     elseif ($mode -eq 'mp3') { $k += " • $br kbps" }
     if ($items) { $k += ' • vídeos escolhidos' } elseif ($pl) { $k += ' • playlist' }
-    if ($cs -or $ce) { $k += " • ✂ $(if ($cs) { $cs } else { '0:00' })–$(if ($ce) { $ce } else { 'fim' })" }
+    if ($cs -or $ce) { $k += " • trecho $(if ($cs) { $cs } else { '0:00' })–$(if ($ce) { $ce } else { 'fim' })" }
     $it.Kind = $k
     $it.Title = $title
     $it.State = 'pending'
@@ -3230,7 +3259,7 @@ function Pump-Queue {
     Set-Busy $false
     if ($script:pendingGh) { Start-GhAutoUpdate $script:pendingGh }
     if ($script:batch.N -gt 1) {
-        $ui.StatusText.Text = "✅  Fila concluída: $($script:batch.Ok) de $($script:batch.N) downloads deram certo."
+        $ui.StatusText.Text = "✔  Fila concluída: $($script:batch.Ok) de $($script:batch.N) downloads deram certo."
         if (-not $win.IsActive) { Show-Toast 'Fila concluída' "$($script:batch.Ok) de $($script:batch.N) downloads deram certo." }
     }
     $script:batch = @{ N = 0; Ok = 0 }
@@ -3257,8 +3286,8 @@ function Finish-QueueItem($m) {
         if ($m.SpTitle) { $it.Title = $m.SpTitle }
         elseif (($it.Title -eq $it.Url -or $it.Title -like '🔗*') -and $files.Count -eq 1) { $it.Title = [IO.Path]::GetFileNameWithoutExtension($files[0]) }
         $it.State = 'done'; $it.Percent = 100
-        $it.Status = if ($files.Count -gt 1) { "✅ Concluído ($($files.Count) arquivos)" } elseif ($files.Count -eq 0 -and $it.Archive) { '✔ Já tinha sido baixado' } else { '✅ Concluído' }
-        if (-not $multi) { $ui.Progress.IsIndeterminate = $false; $ui.Progress.Value = 100; $ui.StatusText.Text = "✅  Concluído: $($it.Title)" }
+        $it.Status = if ($files.Count -gt 1) { "✔ Concluído ($($files.Count) arquivos)" } elseif ($files.Count -eq 0 -and $it.Archive) { '✔ Já tinha sido baixado' } else { '✅ Concluído' }
+        if (-not $multi) { $ui.Progress.IsIndeterminate = $false; $ui.Progress.Value = 100; $ui.StatusText.Text = "✔  Concluído: $($it.Title)" }
         Add-Log "OK: $($it.Title)"
         if ($files.Count -gt 0 -or -not $it.Archive) {
             $first = if ($files.Count -gt 0) { $files[0] } else { '' }
@@ -3643,7 +3672,7 @@ function Handle-Msg($m) {
             $script:archiveWhat = $null
             if ($m.Ok) {
                 $ui.Progress.Value = 100
-                $ui.StatusText.Text = "✅  $($m.Msg)"
+                $ui.StatusText.Text = "✔  $($m.Msg)"
                 Add-Log "OK: $($m.Msg)"
                 if ($m.OpenFile) {
                     try { Start-Process -FilePath $m.OpenFile }
@@ -3669,12 +3698,12 @@ function Handle-Msg($m) {
             elseif (@($m.Items).Count -eq 0) { $ui.ResultsInfo.Text = 'Nada encontrado. Tente outro nome (títulos em inglês costumam funcionar melhor) ou a categoria "Tudo".' }
             else { $ui.ResultsInfo.Text = "$(@($m.Items).Count) resultado(s). Clique em um título para ver os detalhes." }
         }
-        'narrprog' { $ui.TutNarrInfo.Text = "🔊 $($m.S)" }
+        'narrprog' { $ui.TutNarrInfo.Text = "$($m.S)" }
         'narr' {
             $script:narrRunning = $false
             $ui.TutNarrBtn.IsEnabled = $true
             if ($m.Ok) {
-                $ui.TutNarrInfo.Text = "🔊 Narração pronta (voz: $($m.Voice))."
+                $ui.TutNarrInfo.Text = "Narração pronta (voz: $($m.Voice))."
                 $sel = $ui.TutList.SelectedIndex
                 if (-not $script:playing) { Load-Tutorials; if ($sel -ge 0) { $script:noAutoPlay = $true; $ui.TutList.SelectedIndex = $sel; $script:noAutoPlay = $false } }
                 else { $script:reloadTut = $true }
@@ -3710,11 +3739,11 @@ function Handle-Msg($m) {
             $subs = @($m.Subs)
             if ($subs.Count -gt 0) {
                 $names = ($subs | ForEach-Object { [IO.Path]::GetFileName($_.Name) } | Select-Object -First 6) -join ', '
-                $ui.DetSubs.Text = "💬 $($subs.Count) legenda(s) disponível(is): $names"
+                $ui.DetSubs.Text = "$($subs.Count) legenda(s) disponível(is): $names"
             } else {
-                $ui.DetSubs.Text = if ($m.Src -eq 'yt') { '💬 A legenda em português vem junto com o filme, quando o vídeo tiver uma.' } elseif ($script:Os.ApiKey) { '💬 Sem legenda no acervo: a legenda em português será buscada no OpenSubtitles.' } else { '💬 Sem legenda no acervo. Configure o OpenSubtitles em Configurações para baixar uma em português.' }
+                $ui.DetSubs.Text = if ($m.Src -eq 'yt') { 'A legenda em português vem junto com o filme, quando o vídeo tiver uma.' } elseif ($script:Os.ApiKey) { 'Sem legenda no acervo: a legenda em português será buscada no OpenSubtitles.' } else { 'Sem legenda no acervo. Configure o OpenSubtitles em Configurações para baixar uma em português.' }
             }
-            if (-not $m.Torrent -and $m.Src -ne 'yt') { $ui.DetSubs.Text += "`n🧲 Sem arquivo .torrent para este título." }
+            if (-not $m.Torrent -and $m.Src -ne 'yt') { $ui.DetSubs.Text += "`nSem arquivo .torrent para este título." }
             $ui.DetDesc.Text = $m.Desc
             Update-DetButtons
         }
@@ -3809,16 +3838,16 @@ function Update-UrlUi {
     $script:site = if ($script:pasted) { 'Spotify' } elseif ($script:multi) { 'Multi' } elseif ($u) { Get-Site $u } else { '' }
     $ui.SiteBadge.Text = switch ($script:site) {
         'YouTube'   { '▶  YouTube detectado' }
-        'Instagram' { '📷  Instagram detectado: baixa na melhor qualidade disponível' }
-        'Twitter'   { '🐦  Twitter/X detectado: baixa na melhor qualidade disponível' }
-        'TikTok'    { '🎶  TikTok detectado: baixa na melhor qualidade disponível' }
-        'Facebook'  { '📘  Facebook detectado: baixa na melhor qualidade disponível (vídeos privados pedem login no navegador)' }
-        'SoundCloud' { if ($u -match '/sets/') { '☁  Playlist do SoundCloud detectada: as músicas vêm com capa e nome do artista' } else { '☁  SoundCloud detectado: a música vem com capa e nome do artista' } }
-        'Twitch'    { '🎮  Twitch detectado: vídeos salvos e clipes (para lives, use Cancelar quando quiser parar)' }
-        'Vimeo'     { '🎞  Vimeo detectado' }
-        'Spotify'   { if ($script:pasted) { '🎵  Lista do Spotify colada: as músicas vêm em MP3 (o áudio é buscado no YouTube)' } else { "🎵  Spotify detectado: as músicas vêm em MP3 (o áudio é buscado no YouTube).`nPlaylist com mais de 100 músicas? No app do Spotify, clique numa música, aperte Ctrl+A e Ctrl+C, e cole aqui." } }
-        'Outro'     { if ($u -match '^https?://') { '🌐  Outro site: vamos tentar mesmo assim' } else { '' } }
-        'Multi'     { "🔗  $(@($script:multi).Count) links: cada um entra na fila com o formato escolhido abaixo" }
+        'Instagram' { 'Instagram detectado: baixa na melhor qualidade disponível' }
+        'Twitter'   { 'Twitter/X detectado: baixa na melhor qualidade disponível' }
+        'TikTok'    { 'TikTok detectado: baixa na melhor qualidade disponível' }
+        'Facebook'  { 'Facebook detectado: baixa na melhor qualidade disponível (vídeos privados pedem login no navegador)' }
+        'SoundCloud' { if ($u -match '/sets/') { 'Playlist do SoundCloud detectada: as músicas vêm com capa e nome do artista' } else { 'SoundCloud detectado: a música vem com capa e nome do artista' } }
+        'Twitch'    { 'Twitch detectado: vídeos salvos e clipes (para lives, use Cancelar quando quiser parar)' }
+        'Vimeo'     { 'Vimeo detectado' }
+        'Spotify'   { if ($script:pasted) { 'Lista do Spotify colada: as músicas vêm em MP3 (o áudio é buscado no YouTube)' } else { "Spotify detectado: as músicas vêm em MP3 (o áudio é buscado no YouTube).`nPlaylist com mais de 100 músicas? No app do Spotify, clique numa música, aperte Ctrl+A e Ctrl+C, e cole aqui." } }
+        'Outro'     { if ($u -match '^https?://') { 'Outro site: vamos tentar mesmo assim' } else { '' } }
+        'Multi'     { "$(@($script:multi).Count) links: cada um entra na fila com o formato escolhido abaixo" }
         default     { '' }
     }
     $isSp = $script:site -eq 'Spotify'
@@ -3839,7 +3868,7 @@ $ui.OptMp3.Add_Checked({ Update-FormatUi })
 $ui.OptM4a.Add_Checked({ Update-FormatUi })
 
 function Show-Panel([string]$name) {
-    if ($name -ne 'PanelTutorials' -and $script:playing) { $ui.Player.Pause(); $script:playing = $false; $ui.TutPlayBtn.Content = '▶  Continuar' }
+    if ($name -ne 'PanelTutorials' -and $script:playing) { $ui.Player.Pause(); $script:playing = $false; Set-Btn $ui.TutPlayBtn 0xE768 'Continuar' }
     foreach ($pn in @('PanelDownload', 'PanelSend', 'PanelChannels', 'PanelHistory', 'PanelMovies', 'PanelWatch', 'PanelTutorials', 'PanelSettings', 'PanelOwner')) {
         $ui[$pn].Visibility = if ($pn -eq $name) { 'Visible' } else { 'Collapsed' }
     }
@@ -3866,23 +3895,23 @@ $ui.TutList.Add_SelectionChanged({
     $ui.Player.Stop()
     $ui.Player.Source = [Uri]$it.Path
     $ui.TutHint.Visibility = 'Collapsed'
-    if ($script:noAutoPlay) { $ui.TutPlayBtn.Content = '▶  Assistir'; return }
+    if ($script:noAutoPlay) { Set-Btn $ui.TutPlayBtn 0xE768 'Assistir'; return }
     $ui.Player.Play()
     $script:playing = $true
-    $ui.TutPlayBtn.Content = '❚❚  Pausar'
+    Set-Btn $ui.TutPlayBtn 0xE769 'Pausar'
 })
 $ui.TutPlayBtn.Add_Click({
     if (-not $ui.Player.Source) {
         if (@($ui.TutList.ItemsSource).Count -gt 0) { $ui.TutList.SelectedIndex = 0 }
         return
     }
-    if ($script:playing) { $ui.Player.Pause(); $script:playing = $false; $ui.TutPlayBtn.Content = '▶  Continuar' }
-    else { $ui.Player.Play(); $script:playing = $true; $ui.TutPlayBtn.Content = '❚❚  Pausar' }
+    if ($script:playing) { $ui.Player.Pause(); $script:playing = $false; Set-Btn $ui.TutPlayBtn 0xE768 'Continuar' }
+    else { $ui.Player.Play(); $script:playing = $true; Set-Btn $ui.TutPlayBtn 0xE769 'Pausar' }
 })
 $ui.Player.Add_MediaEnded({
     $ui.Player.Stop()
     $script:playing = $false
-    $ui.TutPlayBtn.Content = '▶  Assistir de novo'
+    Set-Btn $ui.TutPlayBtn 0xE768 'Assistir de novo'
     if ($script:reloadTut) {
         $script:reloadTut = $false
         $sel = $ui.TutList.SelectedIndex
@@ -3892,7 +3921,7 @@ $ui.Player.Add_MediaEnded({
 })
 $ui.Player.Add_MediaFailed({
     $script:playing = $false
-    $ui.TutPlayBtn.Content = '▶  Assistir'
+    Set-Btn $ui.TutPlayBtn 0xE768 'Assistir'
     $ui.TutHint.Visibility = 'Visible'
     $ui.TutHint.Text = 'Não consegui tocar o vídeo aqui dentro. Clique em "Abrir no player do Windows".'
 })
@@ -3905,7 +3934,7 @@ $ui.TutExternalBtn.Add_Click({
     $it = $ui.TutList.SelectedItem
     if (-not $it -and @($ui.TutList.ItemsSource).Count -gt 0) { $it = @($ui.TutList.ItemsSource)[0] }
     if ($it) {
-        if ($script:playing) { $ui.Player.Pause(); $script:playing = $false; $ui.TutPlayBtn.Content = '▶  Continuar' }
+        if ($script:playing) { $ui.Player.Pause(); $script:playing = $false; Set-Btn $ui.TutPlayBtn 0xE768 'Continuar' }
         Start-Process -FilePath $it.Path
     }
 })
@@ -4471,7 +4500,7 @@ function Handle-Chan($m) {
         $script:chans.Add($c)
         Save-Channels
         $ui.ChanUrl.Text = ''
-        $ui.ChanInfo.Text = "✅  Seguindo ""$($r.Name)"". Os $($r.Count) vídeos mais recentes foram marcados como vistos; os próximos serão baixados sozinhos."
+        $ui.ChanInfo.Text = "✔  Seguindo ""$($r.Name)"". Os $($r.Count) vídeos mais recentes foram marcados como vistos; os próximos serão baixados sozinhos."
         return
     }
     $novos = 0; $erros = @()
@@ -4492,7 +4521,7 @@ function Handle-Chan($m) {
         }
     }
     Save-Channels
-    $txt = if ($novos -gt 0) { "📡  $novos vídeo(s) novo(s) entraram na fila de downloads." } else { '✔  Nenhum vídeo novo.' }
+    $txt = if ($novos -gt 0) { "$novos vídeo(s) novo(s) entraram na fila de downloads." } else { '✔  Nenhum vídeo novo.' }
     if ($erros.Count -gt 0) { $txt += "`n⚠  " + ($erros -join "`n⚠  ") }
     $ui.ChanInfo.Text = $txt
     if ($novos -gt 0 -and -not $win.IsActive) { Show-Toast 'Canais seguidos' "$novos vídeo(s) novo(s) sendo baixado(s)." }
@@ -4585,7 +4614,7 @@ function Play-Here($h) {
         Start-Process -FilePath $f
         return
     }
-    try { if ($script:playing) { $ui.Player.Pause(); $script:playing = $false; $ui.TutPlayBtn.Content = '▶  Continuar' } } catch {}
+    try { if ($script:playing) { $ui.Player.Pause(); $script:playing = $false; Set-Btn $ui.TutPlayBtn 0xE768 'Continuar' } } catch {}
     $ui.HVideoBox.Visibility = if ($ext -in $video) { 'Visible' } else { 'Collapsed' }
     $ui.HPlayerCard.Visibility = 'Visible'
     $ui.HPTitle.Text = "$($h.Titulo)"
@@ -4593,20 +4622,20 @@ function Play-Here($h) {
     $ui.HPlayer.Source = [Uri]$f
     $ui.HPlayer.Play()
     $script:HPlayerOn = $true
-    $ui.HPPauseBtn.Content = '⏸'
+    $ui.HPPauseBtn.Content = [string][char]0xE769
 }
 $ui.HPlayBtn.Add_Click({ $h = Get-HistSel; if ($h) { Play-Here $h } })
 $ui.HPPauseBtn.Add_Click({
     if (-not $ui.HPlayer.Source) { return }
-    if ($script:HPlayerOn) { $ui.HPlayer.Pause(); $script:HPlayerOn = $false; $ui.HPPauseBtn.Content = '▶' }
-    else { $ui.HPlayer.Play(); $script:HPlayerOn = $true; $ui.HPPauseBtn.Content = '⏸' }
+    if ($script:HPlayerOn) { $ui.HPlayer.Pause(); $script:HPlayerOn = $false; $ui.HPPauseBtn.Content = [string][char]0xE768 }
+    else { $ui.HPlayer.Play(); $script:HPlayerOn = $true; $ui.HPPauseBtn.Content = [string][char]0xE769 }
 })
 $ui.HPCloseBtn.Add_Click({
     try { $ui.HPlayer.Stop(); $ui.HPlayer.Close(); $ui.HPlayer.Source = $null } catch {}
     $script:HPlayerOn = $false
     $ui.HPlayerCard.Visibility = 'Collapsed'
 })
-$ui.HPlayer.Add_MediaEnded({ $ui.HPlayer.Stop(); $script:HPlayerOn = $false; $ui.HPPauseBtn.Content = '▶' })
+$ui.HPlayer.Add_MediaEnded({ $ui.HPlayer.Stop(); $script:HPlayerOn = $false; $ui.HPPauseBtn.Content = [string][char]0xE768 })
 $ui.HPlayer.Add_MediaFailed({ param($s, $e) $script:HPlayerOn = $false; [void](Show-Msg "Não consegui tocar esse arquivo aqui dentro ($($e.ErrorException.Message)). Use Abrir arquivo." 'Warning') })
 $ui.HPSlider.Add_PreviewMouseDown({ $script:hpDrag = $true })
 $ui.HPSlider.Add_PreviewMouseUp({ $script:hpDrag = $false; try { $ui.HPlayer.Position = [TimeSpan]::FromSeconds($ui.HPSlider.Value) } catch {} })
@@ -4676,8 +4705,8 @@ function Add-SendPaths([string[]]$paths) {
         if ($script:sendFiles | Where-Object { $_.Path -eq $pth }) { continue }
         $pasta = Test-Path -LiteralPath $pth -PathType Container
         $sz = Get-PathSize $pth
-        $icone = if ($pasta) { '📂' } else { '📄' }
-        $script:sendFiles.Add([pscustomobject]@{ Path = $pth; Pasta = $pasta; Size = $sz; Texto = "$icone  $([IO.Path]::GetFileName($pth.TrimEnd('\')))   ($(Format-Size $sz))" })
+        $icone = if ($pasta) { [string][char]0xE838 } else { [string][char]0xE7C3 }
+        $script:sendFiles.Add([pscustomobject]@{ Path = $pth; Pasta = $pasta; Size = $sz; Ico = $icone; Texto = "$([IO.Path]::GetFileName($pth.TrimEnd('\')))   ($(Format-Size $sz))" })
     }
     Update-SendTotal
     $ui.SendResult.Visibility = 'Collapsed'
@@ -4748,8 +4777,8 @@ function Handle-XDone($m) {
     $ui.SendLinkInfo.Text = if ($exp -eq 'Sem prazo fixo') { "$($item.Nome) ($($item.Tamanho)). O link fica no ar enquanto as pessoas continuarem baixando; sai do ar se ficar muito tempo sem downloads." } else { "$($item.Nome) ($($item.Tamanho)). O link funciona até $exp." }
     if ($m.Aviso) { $ui.SendLinkInfo.Text += "`n⚠  $($m.Aviso)" }
     $ui.SendResult.Visibility = 'Visible'
-    $ui.SendStatus.Text = '✅  Enviado!'
-    try { [Windows.Clipboard]::SetText($item.Link); $ui.SendStatus.Text = '✅  Enviado! O link já foi copiado: é só colar (Ctrl+V) onde quiser.' } catch {}
+    $ui.SendStatus.Text = '✔  Enviado!'
+    try { [Windows.Clipboard]::SetText($item.Link); $ui.SendStatus.Text = '✔  Enviado! O link já foi copiado: é só colar (Ctrl+V) onde quiser.' } catch {}
     $script:sendFiles.Clear(); Update-SendTotal
     if (-not $win.IsActive) { Show-Toast 'Envio concluído' "O link de $($item.Nome) foi copiado." }
 }
@@ -4805,7 +4834,7 @@ $ui.SendCancelBtn.Add_Click({
     try { if ($script:xsync.XReq) { $script:xsync.XReq.Abort() } } catch {}
     try { if ($script:xsync.Proc) { $script:xsync.Proc.Kill() } } catch {}
 })
-$ui.SendCopyBtn.Add_Click({ try { [Windows.Clipboard]::SetText($ui.SendLink.Text); $ui.SendStatus.Text = '📋  Link copiado.' } catch {} })
+$ui.SendCopyBtn.Add_Click({ try { [Windows.Clipboard]::SetText($ui.SendLink.Text); $ui.SendStatus.Text = 'Link copiado.' } catch {} })
 $ui.SendOpenBtn.Add_Click({ if ($ui.SendLink.Text) { Start-Process $ui.SendLink.Text } })
 $ui.SendMailBtn.Add_Click({
     $it = $script:lastSent; if (-not $it) { return }
@@ -4817,9 +4846,9 @@ $ui.SendWhatsBtn.Add_Click({
     $it = $script:lastSent; if (-not $it) { return }
     Start-Process ('https://wa.me/?text=' + [Uri]::EscapeDataString((Get-SendShareText $it)))
 })
-$ui.SendHCopyBtn.Add_Click({ $x = $ui.SendHist.SelectedItem; if ($x) { try { [Windows.Clipboard]::SetText("$($x.Link)"); $ui.SendStatus.Text = '📋  Link copiado.' } catch {} } })
+$ui.SendHCopyBtn.Add_Click({ $x = $ui.SendHist.SelectedItem; if ($x) { try { [Windows.Clipboard]::SetText("$($x.Link)"); $ui.SendStatus.Text = 'Link copiado.' } catch {} } })
 $ui.SendHOpenBtn.Add_Click({ $x = $ui.SendHist.SelectedItem; if ($x) { Start-Process "$($x.Link)" } })
-$ui.SendHist.Add_MouseDoubleClick({ $x = $ui.SendHist.SelectedItem; if ($x) { try { [Windows.Clipboard]::SetText("$($x.Link)"); $ui.SendStatus.Text = '📋  Link copiado.' } catch {} } })
+$ui.SendHist.Add_MouseDoubleClick({ $x = $ui.SendHist.SelectedItem; if ($x) { try { [Windows.Clipboard]::SetText("$($x.Link)"); $ui.SendStatus.Text = 'Link copiado.' } catch {} } })
 $ui.SendHRemoveBtn.Add_Click({ $x = $ui.SendHist.SelectedItem; if ($x) { [void]$script:sentList.Remove($x); Save-Sent } })
 Load-Sent
 
@@ -4872,7 +4901,7 @@ function Open-InCanva([string]$f) {
         [void]$col.Add($f)
         [Windows.Clipboard]::SetFileDropList($col)
     } catch {}
-    $ui.StatusText.Text = "🎨  Canva aberto: arraste $([IO.Path]::GetFileName($f)) da pasta para a página do Canva (ou clique em Uploads)."
+    $ui.StatusText.Text = "Canva aberto: arraste $([IO.Path]::GetFileName($f)) da pasta para a página do Canva (ou clique em Uploads)."
     if (-not $script:Cfg.CanvaTip) {
         $script:Cfg.CanvaTip = $true; try { Save-Config } catch {}
         [void](Show-Msg "Abri o Canva no navegador e a pasta com o arquivo já selecionado.`n`nPara usar no seu design: arraste o arquivo da pasta para a página do Canva. Também dá para clicar em Uploads, no Canva, e escolher o arquivo.`n`n(Se você entrar no Canva pela primeira vez, faça o login antes.)")
@@ -4924,7 +4953,7 @@ function Update-SendThumb {
     $x = $ui.SendList.SelectedItem
     $ui.SendThumb.Source = $null
     if (-not $x) { $ui.SendThumbText.Text = "Clique num item`npara ver a prévia"; return }
-    if ($x.Pasta) { $ui.SendThumbText.Text = "📂`nPasta"; return }
+    if ($x.Pasta) { Set-IconText $ui.SendThumbText 0xE838 'Pasta' 30; return }
     $ext = [IO.Path]::GetExtension($x.Path).ToLowerInvariant()
     if ($ext -in @('.jpg', '.jpeg', '.png', '.bmp', '.gif', '.tif', '.tiff', '.ico', '.webp', '.heic')) { $ui.SendThumbText.Text = '...'; Set-SendThumbImage $x.Path; return }
     if ($ext -in @('.mp4', '.mov', '.mkv', '.webm', '.avi', '.wmv', '.m4v', '.mpg', '.mpeg', '.flv') -and (Test-Path -LiteralPath (Join-Path $Tools 'ffmpeg.exe'))) {
@@ -4932,7 +4961,7 @@ function Update-SendThumb {
         Start-Bg $JobThumb @{ Src = $x.Path }
         return
     }
-    $ui.SendThumbText.Text = "📄`n$($ext.TrimStart('.').ToUpper())"
+    Set-IconText $ui.SendThumbText 0xE7C3 $ext.TrimStart('.').ToUpper() 30
 }
 $ui.SendList.Add_SelectionChanged({ Update-SendThumb })
 
@@ -5065,6 +5094,7 @@ $win.Add_PreviewKeyDown({
 # ---------- Primeira abertura guiada ----------
 function New-Wizard {
     $c = if ($script:isDark) { @{ bg = '#14121C'; card = '#1F1B2C'; ink = '#ECEAF6'; sub = '#A9A4C0' } } else { @{ bg = '#F4F5FA'; card = '#FFFFFF'; ink = '#1B1730'; sub = '#6B6880' } }
+    $c.acc = $(try { $acx = $Accents["$($script:Cfg.Accent)"]; if (-not $acx) { $acx = $Accents['roxo'] }; if ($script:isDark) { $acx.Text } else { $acx.Acc } } catch { '#6C4DF6' })
     [xml]$wx = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Bem-vindo ao Harry Downloads" Width="580" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
@@ -5074,14 +5104,14 @@ function New-Wizard {
     <Border Background="$($c.card)" CornerRadius="12" Padding="20,16" Margin="0,8,0,0" MinHeight="230">
       <Grid>
         <StackPanel x:Name="WzP1">
-          <TextBlock Text="👋  Bem-vindo ao Harry Downloads!" FontSize="20" FontWeight="Bold"/>
+          <TextBlock FontSize="20" FontWeight="Bold"><Run Text="&#xE76E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="$($c.acc)"/><Run Text="  Bem-vindo ao Harry Downloads!"/></TextBlock>
           <TextBlock TextWrapping="Wrap" Margin="0,10,0,0" Foreground="$($c.sub)" Text="Com ele você baixa vídeos e músicas de vários sites, encontra filmes livres e envia arquivos grandes por link. Antes de começar, escolha onde os downloads vão ficar."/>
           <TextBlock Text="Pasta dos downloads" FontWeight="SemiBold" Margin="0,18,0,4"/>
           <TextBlock x:Name="WzFolder" TextWrapping="Wrap" Foreground="$($c.sub)"/>
           <Button x:Name="WzFolderBtn" Content="Escolher outra pasta..." HorizontalAlignment="Left" Margin="0,10,0,0" Padding="14,6"/>
         </StackPanel>
         <StackPanel x:Name="WzP2" Visibility="Collapsed">
-          <TextBlock Text="🎨  Do seu jeito" FontSize="20" FontWeight="Bold"/>
+          <TextBlock FontSize="20" FontWeight="Bold"><Run Text="&#xE790;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="$($c.acc)"/><Run Text="  Do seu jeito"/></TextBlock>
           <TextBlock Text="Tema" FontWeight="SemiBold" Margin="0,16,0,6"/>
           <StackPanel Orientation="Horizontal">
             <RadioButton x:Name="WzAuto" Content="Igual ao Windows" Margin="0,0,16,0" Foreground="$($c.ink)" IsChecked="True"/>
@@ -5093,7 +5123,7 @@ function New-Wizard {
           <CheckBox x:Name="WzTray" Content="Continuar perto do relógio quando eu fechar a janela" Margin="0,16,0,0" Foreground="$($c.ink)" IsChecked="True"/>
         </StackPanel>
         <StackPanel x:Name="WzP3" Visibility="Collapsed">
-          <TextBlock Text="🚀  Pronto! Como baixar" FontSize="20" FontWeight="Bold"/>
+          <TextBlock FontSize="20" FontWeight="Bold"><Run Text="&#xE8FB;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="$($c.acc)"/><Run Text="  Pronto! Como baixar"/></TextBlock>
           <TextBlock TextWrapping="Wrap" Margin="0,12,0,0" Text="1.  Copie o link do vídeo ou da música (no navegador ou no app)."/>
           <TextBlock TextWrapping="Wrap" Margin="0,6,0,0" Text="2.  Volte para o Harry Downloads: o link aparece sozinho (ou clique em Colar)."/>
           <TextBlock TextWrapping="Wrap" Margin="0,6,0,0" Text="3.  Escolha o formato, ou um dos botões de um clique, como Música para o carro."/>
@@ -5239,12 +5269,13 @@ function Show-Novidades([string]$since) {
     if (-not $vers) { $vers = @($Novidades.Keys | Select-Object -First 1) }
     $c = if ($script:isDark) { @{ bg = '#14121C'; card = '#1F1B2C'; ink = '#ECEAF6'; sub = '#A9A4C0' } }
          else { @{ bg = '#F4F5FA'; card = '#FFFFFF'; ink = '#1B1730'; sub = '#6B6880' } }
+    $c.acc = $(try { $acx = $Accents["$($script:Cfg.Accent)"]; if (-not $acx) { $acx = $Accents['roxo'] }; if ($script:isDark) { $acx.Text } else { $acx.Acc } } catch { '#6C4DF6' })
     [xml]$nx = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Novidades do Harry Downloads" Width="560" SizeToContent="Height" MaxHeight="640" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
         Background="$($c.bg)" FontFamily="Segoe UI" FontSize="14" Foreground="$($c.ink)">
   <StackPanel Margin="22">
-    <TextBlock Text="✨  Novidades" FontSize="22" FontWeight="Bold"/>
+    <TextBlock FontSize="22" FontWeight="Bold"><Run Text="&#xE734;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="$($c.acc)"/><Run Text="  Novidades"/></TextBlock>
     <TextBlock Text="O Harry Downloads foi atualizado para a versão $AppVersion." Foreground="$($c.sub)" Margin="0,4,0,14"/>
     <Border Background="$($c.card)" CornerRadius="12" Padding="16,12">
       <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="400">

@@ -179,7 +179,7 @@ function Handle-Chan($m) {
         $script:chans.Add($c)
         Save-Channels
         $ui.ChanUrl.Text = ''
-        $ui.ChanInfo.Text = "✅  Seguindo ""$($r.Name)"". Os $($r.Count) vídeos mais recentes foram marcados como vistos; os próximos serão baixados sozinhos."
+        $ui.ChanInfo.Text = "✔  Seguindo ""$($r.Name)"". Os $($r.Count) vídeos mais recentes foram marcados como vistos; os próximos serão baixados sozinhos."
         return
     }
     $novos = 0; $erros = @()
@@ -200,7 +200,7 @@ function Handle-Chan($m) {
         }
     }
     Save-Channels
-    $txt = if ($novos -gt 0) { "📡  $novos vídeo(s) novo(s) entraram na fila de downloads." } else { '✔  Nenhum vídeo novo.' }
+    $txt = if ($novos -gt 0) { "$novos vídeo(s) novo(s) entraram na fila de downloads." } else { '✔  Nenhum vídeo novo.' }
     if ($erros.Count -gt 0) { $txt += "`n⚠  " + ($erros -join "`n⚠  ") }
     $ui.ChanInfo.Text = $txt
     if ($novos -gt 0 -and -not $win.IsActive) { Show-Toast 'Canais seguidos' "$novos vídeo(s) novo(s) sendo baixado(s)." }

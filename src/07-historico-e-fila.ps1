@@ -42,7 +42,7 @@ function New-QItem($url, $mode, $q, $br, $pl, $subs, $items, $cs, $ce, $title) {
     elseif ($mode -eq 'video' -and $q -and $site -notin @('Instagram', 'Twitter', 'TikTok', 'Facebook')) { $k += " • $($q)p" }
     elseif ($mode -eq 'mp3') { $k += " • $br kbps" }
     if ($items) { $k += ' • vídeos escolhidos' } elseif ($pl) { $k += ' • playlist' }
-    if ($cs -or $ce) { $k += " • ✂ $(if ($cs) { $cs } else { '0:00' })–$(if ($ce) { $ce } else { 'fim' })" }
+    if ($cs -or $ce) { $k += " • trecho $(if ($cs) { $cs } else { '0:00' })–$(if ($ce) { $ce } else { 'fim' })" }
     $it.Kind = $k
     $it.Title = $title
     $it.State = 'pending'
@@ -115,7 +115,7 @@ function Pump-Queue {
     Set-Busy $false
     if ($script:pendingGh) { Start-GhAutoUpdate $script:pendingGh }
     if ($script:batch.N -gt 1) {
-        $ui.StatusText.Text = "✅  Fila concluída: $($script:batch.Ok) de $($script:batch.N) downloads deram certo."
+        $ui.StatusText.Text = "✔  Fila concluída: $($script:batch.Ok) de $($script:batch.N) downloads deram certo."
         if (-not $win.IsActive) { Show-Toast 'Fila concluída' "$($script:batch.Ok) de $($script:batch.N) downloads deram certo." }
     }
     $script:batch = @{ N = 0; Ok = 0 }
@@ -142,8 +142,8 @@ function Finish-QueueItem($m) {
         if ($m.SpTitle) { $it.Title = $m.SpTitle }
         elseif (($it.Title -eq $it.Url -or $it.Title -like '🔗*') -and $files.Count -eq 1) { $it.Title = [IO.Path]::GetFileNameWithoutExtension($files[0]) }
         $it.State = 'done'; $it.Percent = 100
-        $it.Status = if ($files.Count -gt 1) { "✅ Concluído ($($files.Count) arquivos)" } elseif ($files.Count -eq 0 -and $it.Archive) { '✔ Já tinha sido baixado' } else { '✅ Concluído' }
-        if (-not $multi) { $ui.Progress.IsIndeterminate = $false; $ui.Progress.Value = 100; $ui.StatusText.Text = "✅  Concluído: $($it.Title)" }
+        $it.Status = if ($files.Count -gt 1) { "✔ Concluído ($($files.Count) arquivos)" } elseif ($files.Count -eq 0 -and $it.Archive) { '✔ Já tinha sido baixado' } else { '✅ Concluído' }
+        if (-not $multi) { $ui.Progress.IsIndeterminate = $false; $ui.Progress.Value = 100; $ui.StatusText.Text = "✔  Concluído: $($it.Title)" }
         Add-Log "OK: $($it.Title)"
         if ($files.Count -gt 0 -or -not $it.Archive) {
             $first = if ($files.Count -gt 0) { $files[0] } else { '' }

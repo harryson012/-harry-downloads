@@ -25,8 +25,8 @@ function Add-SendPaths([string[]]$paths) {
         if ($script:sendFiles | Where-Object { $_.Path -eq $pth }) { continue }
         $pasta = Test-Path -LiteralPath $pth -PathType Container
         $sz = Get-PathSize $pth
-        $icone = if ($pasta) { '📂' } else { '📄' }
-        $script:sendFiles.Add([pscustomobject]@{ Path = $pth; Pasta = $pasta; Size = $sz; Texto = "$icone  $([IO.Path]::GetFileName($pth.TrimEnd('\')))   ($(Format-Size $sz))" })
+        $icone = if ($pasta) { [string][char]0xE838 } else { [string][char]0xE7C3 }
+        $script:sendFiles.Add([pscustomobject]@{ Path = $pth; Pasta = $pasta; Size = $sz; Ico = $icone; Texto = "$([IO.Path]::GetFileName($pth.TrimEnd('\')))   ($(Format-Size $sz))" })
     }
     Update-SendTotal
     $ui.SendResult.Visibility = 'Collapsed'
@@ -97,8 +97,8 @@ function Handle-XDone($m) {
     $ui.SendLinkInfo.Text = if ($exp -eq 'Sem prazo fixo') { "$($item.Nome) ($($item.Tamanho)). O link fica no ar enquanto as pessoas continuarem baixando; sai do ar se ficar muito tempo sem downloads." } else { "$($item.Nome) ($($item.Tamanho)). O link funciona até $exp." }
     if ($m.Aviso) { $ui.SendLinkInfo.Text += "`n⚠  $($m.Aviso)" }
     $ui.SendResult.Visibility = 'Visible'
-    $ui.SendStatus.Text = '✅  Enviado!'
-    try { [Windows.Clipboard]::SetText($item.Link); $ui.SendStatus.Text = '✅  Enviado! O link já foi copiado: é só colar (Ctrl+V) onde quiser.' } catch {}
+    $ui.SendStatus.Text = '✔  Enviado!'
+    try { [Windows.Clipboard]::SetText($item.Link); $ui.SendStatus.Text = '✔  Enviado! O link já foi copiado: é só colar (Ctrl+V) onde quiser.' } catch {}
     $script:sendFiles.Clear(); Update-SendTotal
     if (-not $win.IsActive) { Show-Toast 'Envio concluído' "O link de $($item.Nome) foi copiado." }
 }
@@ -154,7 +154,7 @@ $ui.SendCancelBtn.Add_Click({
     try { if ($script:xsync.XReq) { $script:xsync.XReq.Abort() } } catch {}
     try { if ($script:xsync.Proc) { $script:xsync.Proc.Kill() } } catch {}
 })
-$ui.SendCopyBtn.Add_Click({ try { [Windows.Clipboard]::SetText($ui.SendLink.Text); $ui.SendStatus.Text = '📋  Link copiado.' } catch {} })
+$ui.SendCopyBtn.Add_Click({ try { [Windows.Clipboard]::SetText($ui.SendLink.Text); $ui.SendStatus.Text = 'Link copiado.' } catch {} })
 $ui.SendOpenBtn.Add_Click({ if ($ui.SendLink.Text) { Start-Process $ui.SendLink.Text } })
 $ui.SendMailBtn.Add_Click({
     $it = $script:lastSent; if (-not $it) { return }
@@ -166,9 +166,9 @@ $ui.SendWhatsBtn.Add_Click({
     $it = $script:lastSent; if (-not $it) { return }
     Start-Process ('https://wa.me/?text=' + [Uri]::EscapeDataString((Get-SendShareText $it)))
 })
-$ui.SendHCopyBtn.Add_Click({ $x = $ui.SendHist.SelectedItem; if ($x) { try { [Windows.Clipboard]::SetText("$($x.Link)"); $ui.SendStatus.Text = '📋  Link copiado.' } catch {} } })
+$ui.SendHCopyBtn.Add_Click({ $x = $ui.SendHist.SelectedItem; if ($x) { try { [Windows.Clipboard]::SetText("$($x.Link)"); $ui.SendStatus.Text = 'Link copiado.' } catch {} } })
 $ui.SendHOpenBtn.Add_Click({ $x = $ui.SendHist.SelectedItem; if ($x) { Start-Process "$($x.Link)" } })
-$ui.SendHist.Add_MouseDoubleClick({ $x = $ui.SendHist.SelectedItem; if ($x) { try { [Windows.Clipboard]::SetText("$($x.Link)"); $ui.SendStatus.Text = '📋  Link copiado.' } catch {} } })
+$ui.SendHist.Add_MouseDoubleClick({ $x = $ui.SendHist.SelectedItem; if ($x) { try { [Windows.Clipboard]::SetText("$($x.Link)"); $ui.SendStatus.Text = 'Link copiado.' } catch {} } })
 $ui.SendHRemoveBtn.Add_Click({ $x = $ui.SendHist.SelectedItem; if ($x) { [void]$script:sentList.Remove($x); Save-Sent } })
 Load-Sent
 
@@ -221,7 +221,7 @@ function Open-InCanva([string]$f) {
         [void]$col.Add($f)
         [Windows.Clipboard]::SetFileDropList($col)
     } catch {}
-    $ui.StatusText.Text = "🎨  Canva aberto: arraste $([IO.Path]::GetFileName($f)) da pasta para a página do Canva (ou clique em Uploads)."
+    $ui.StatusText.Text = "Canva aberto: arraste $([IO.Path]::GetFileName($f)) da pasta para a página do Canva (ou clique em Uploads)."
     if (-not $script:Cfg.CanvaTip) {
         $script:Cfg.CanvaTip = $true; try { Save-Config } catch {}
         [void](Show-Msg "Abri o Canva no navegador e a pasta com o arquivo já selecionado.`n`nPara usar no seu design: arraste o arquivo da pasta para a página do Canva. Também dá para clicar em Uploads, no Canva, e escolher o arquivo.`n`n(Se você entrar no Canva pela primeira vez, faça o login antes.)")
@@ -273,7 +273,7 @@ function Update-SendThumb {
     $x = $ui.SendList.SelectedItem
     $ui.SendThumb.Source = $null
     if (-not $x) { $ui.SendThumbText.Text = "Clique num item`npara ver a prévia"; return }
-    if ($x.Pasta) { $ui.SendThumbText.Text = "📂`nPasta"; return }
+    if ($x.Pasta) { Set-IconText $ui.SendThumbText 0xE838 'Pasta' 30; return }
     $ext = [IO.Path]::GetExtension($x.Path).ToLowerInvariant()
     if ($ext -in @('.jpg', '.jpeg', '.png', '.bmp', '.gif', '.tif', '.tiff', '.ico', '.webp', '.heic')) { $ui.SendThumbText.Text = '...'; Set-SendThumbImage $x.Path; return }
     if ($ext -in @('.mp4', '.mov', '.mkv', '.webm', '.avi', '.wmv', '.m4v', '.mpg', '.mpeg', '.flv') -and (Test-Path -LiteralPath (Join-Path $Tools 'ffmpeg.exe'))) {
@@ -281,7 +281,7 @@ function Update-SendThumb {
         Start-Bg $JobThumb @{ Src = $x.Path }
         return
     }
-    $ui.SendThumbText.Text = "📄`n$($ext.TrimStart('.').ToUpper())"
+    Set-IconText $ui.SendThumbText 0xE7C3 $ext.TrimStart('.').ToUpper() 30
 }
 $ui.SendList.Add_SelectionChanged({ Update-SendThumb })
 
@@ -414,6 +414,7 @@ $win.Add_PreviewKeyDown({
 # ---------- Primeira abertura guiada ----------
 function New-Wizard {
     $c = if ($script:isDark) { @{ bg = '#14121C'; card = '#1F1B2C'; ink = '#ECEAF6'; sub = '#A9A4C0' } } else { @{ bg = '#F4F5FA'; card = '#FFFFFF'; ink = '#1B1730'; sub = '#6B6880' } }
+    $c.acc = $(try { $acx = $Accents["$($script:Cfg.Accent)"]; if (-not $acx) { $acx = $Accents['roxo'] }; if ($script:isDark) { $acx.Text } else { $acx.Acc } } catch { '#6C4DF6' })
     [xml]$wx = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Bem-vindo ao Harry Downloads" Width="580" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
@@ -423,14 +424,14 @@ function New-Wizard {
     <Border Background="$($c.card)" CornerRadius="12" Padding="20,16" Margin="0,8,0,0" MinHeight="230">
       <Grid>
         <StackPanel x:Name="WzP1">
-          <TextBlock Text="👋  Bem-vindo ao Harry Downloads!" FontSize="20" FontWeight="Bold"/>
+          <TextBlock FontSize="20" FontWeight="Bold"><Run Text="&#xE76E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="$($c.acc)"/><Run Text="  Bem-vindo ao Harry Downloads!"/></TextBlock>
           <TextBlock TextWrapping="Wrap" Margin="0,10,0,0" Foreground="$($c.sub)" Text="Com ele você baixa vídeos e músicas de vários sites, encontra filmes livres e envia arquivos grandes por link. Antes de começar, escolha onde os downloads vão ficar."/>
           <TextBlock Text="Pasta dos downloads" FontWeight="SemiBold" Margin="0,18,0,4"/>
           <TextBlock x:Name="WzFolder" TextWrapping="Wrap" Foreground="$($c.sub)"/>
           <Button x:Name="WzFolderBtn" Content="Escolher outra pasta..." HorizontalAlignment="Left" Margin="0,10,0,0" Padding="14,6"/>
         </StackPanel>
         <StackPanel x:Name="WzP2" Visibility="Collapsed">
-          <TextBlock Text="🎨  Do seu jeito" FontSize="20" FontWeight="Bold"/>
+          <TextBlock FontSize="20" FontWeight="Bold"><Run Text="&#xE790;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="$($c.acc)"/><Run Text="  Do seu jeito"/></TextBlock>
           <TextBlock Text="Tema" FontWeight="SemiBold" Margin="0,16,0,6"/>
           <StackPanel Orientation="Horizontal">
             <RadioButton x:Name="WzAuto" Content="Igual ao Windows" Margin="0,0,16,0" Foreground="$($c.ink)" IsChecked="True"/>
@@ -442,7 +443,7 @@ function New-Wizard {
           <CheckBox x:Name="WzTray" Content="Continuar perto do relógio quando eu fechar a janela" Margin="0,16,0,0" Foreground="$($c.ink)" IsChecked="True"/>
         </StackPanel>
         <StackPanel x:Name="WzP3" Visibility="Collapsed">
-          <TextBlock Text="🚀  Pronto! Como baixar" FontSize="20" FontWeight="Bold"/>
+          <TextBlock FontSize="20" FontWeight="Bold"><Run Text="&#xE8FB;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="$($c.acc)"/><Run Text="  Pronto! Como baixar"/></TextBlock>
           <TextBlock TextWrapping="Wrap" Margin="0,12,0,0" Text="1.  Copie o link do vídeo ou da música (no navegador ou no app)."/>
           <TextBlock TextWrapping="Wrap" Margin="0,6,0,0" Text="2.  Volte para o Harry Downloads: o link aparece sozinho (ou clique em Colar)."/>
           <TextBlock TextWrapping="Wrap" Margin="0,6,0,0" Text="3.  Escolha o formato, ou um dos botões de um clique, como Música para o carro."/>

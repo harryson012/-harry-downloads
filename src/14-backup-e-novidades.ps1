@@ -66,12 +66,13 @@ function Show-Novidades([string]$since) {
     if (-not $vers) { $vers = @($Novidades.Keys | Select-Object -First 1) }
     $c = if ($script:isDark) { @{ bg = '#14121C'; card = '#1F1B2C'; ink = '#ECEAF6'; sub = '#A9A4C0' } }
          else { @{ bg = '#F4F5FA'; card = '#FFFFFF'; ink = '#1B1730'; sub = '#6B6880' } }
+    $c.acc = $(try { $acx = $Accents["$($script:Cfg.Accent)"]; if (-not $acx) { $acx = $Accents['roxo'] }; if ($script:isDark) { $acx.Text } else { $acx.Acc } } catch { '#6C4DF6' })
     [xml]$nx = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Novidades do Harry Downloads" Width="560" SizeToContent="Height" MaxHeight="640" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
         Background="$($c.bg)" FontFamily="Segoe UI" FontSize="14" Foreground="$($c.ink)">
   <StackPanel Margin="22">
-    <TextBlock Text="✨  Novidades" FontSize="22" FontWeight="Bold"/>
+    <TextBlock FontSize="22" FontWeight="Bold"><Run Text="&#xE734;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="$($c.acc)"/><Run Text="  Novidades"/></TextBlock>
     <TextBlock Text="O Harry Downloads foi atualizado para a versão $AppVersion." Foreground="$($c.sub)" Margin="0,4,0,14"/>
     <Border Background="$($c.card)" CornerRadius="12" Padding="16,12">
       <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="400">
