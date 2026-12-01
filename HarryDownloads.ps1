@@ -10,9 +10,12 @@
 param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest)
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.8.3'
+$AppVersion = '1.8.4'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.8.4' = @(
+        'Envio de arquivos em redes de empresa ou escola: o programa passa a aceitar os certificados de segurança instalados no Windows.'
+    )
     '1.8.3' = @(
         'Envio de arquivos mais resistente: se um serviço de envio estiver bloqueado pelo antivírus ou pela rede, o programa tenta outros (Temp.sh, Litterbox, tmpfiles.org) e avisa por qual enviou.'
     )
@@ -1015,6 +1018,8 @@ function Send-MultipartDeno([string]$url, $fields, [string]$fileField, [string]$
     $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
     $psi.EnvironmentVariables['DENO_NO_UPDATE_CHECK'] = '1'
     $psi.EnvironmentVariables['NO_COLOR'] = '1'
+    # Confia nos mesmos certificados do Windows (redes de empresa/escola instalam o certificado delas ali)
+    $psi.EnvironmentVariables['DENO_TLS_CA_STORE'] = 'system,mozilla'
     $psi.StandardErrorEncoding = [Text.Encoding]::UTF8
     $pr = [Diagnostics.Process]::Start($psi)
     $sync.Proc = $pr
@@ -1057,7 +1062,9 @@ function Send-Upload([string]$url, $fields, [string]$fileField, [string]$path, [
         $m = "$($_.Exception.Message) $($_.Exception.InnerException.Message)"
         if ($m -match 'SSL|TLS|seguro|secure|trust|confian|anulada|aborted|closed|fechada|conex|connection') {
             Send @{ T = 'xprog'; V = 0; S = 'A conexão segura do Windows falhou; tentando de outro jeito...' }
-            return (Send-MultipartDeno $url $fields $fileField $path $label)
+            $winErr = ($m.Trim() -replace '\s+', ' ')
+            try { return (Send-MultipartDeno $url $fields $fileField $path $label) }
+            catch { if ($sync.Cancel) { throw }; throw "Windows: $winErr | Deno: $($_.Exception.Message -replace '^Não foi possível enviar: ', '')" }
         }
         throw
     }
