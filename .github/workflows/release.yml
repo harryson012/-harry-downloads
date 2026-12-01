@@ -47,9 +47,50 @@ jobs:
           $log = Join-Path $env:LOCALAPPDATA 'HarryDownloads\logs\harry.log'
           if (Test-Path $log) { Write-Host '--- harry.log ---'; Get-Content $log -Tail 60 }
 
+  instalador:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Montar o instalador .exe (com o pacote dentro)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $st = Join-Path $env:RUNNER_TEMP 'pacote'
+          New-Item -ItemType Directory -Force -Path $st | Out-Null
+          Copy-Item 'HarryDownloads.ps1', 'Instalar Harry Downloads.bat', 'Diagnosticar Harry Downloads.bat', 'HarryDownloads-icone.ico' -Destination $st
+          Copy-Item 'tutoriais' -Destination $st -Recurse
+          $zip = Join-Path $env:RUNNER_TEMP 'pacote.zip'
+          [IO.Compression.ZipFile]::CreateFromDirectory($st, $zip)
+          New-Item -ItemType Directory -Force -Path saida | Out-Null
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /target:winexe /optimize+ /out:saida\HarryDownloads-Instalador.exe /win32icon:HarryDownloads-icone.ico "/resource:$zip,pacote.zip" /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll instalador\Instalador.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Falha ao compilar o instalador' }
+          Get-Item saida\HarryDownloads-Instalador.exe | Format-List Name, Length
+      - name: Testar o instalador
+        shell: powershell
+        run: |
+          $p = Start-Process -FilePath 'saida\HarryDownloads-Instalador.exe' -PassThru
+          if (-not $p.WaitForExit(300000)) { try { $p.Kill() } catch {}; throw 'O instalador travou' }
+          Write-Host "Código de saída: $($p.ExitCode)"
+          $app = Join-Path $env:LOCALAPPDATA 'HarryDownloads'
+          Get-ChildItem $app | Format-Table Name, Length
+          Start-Sleep -Seconds 8
+          $procs = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*HarryDownloads.ps1*' })
+          Write-Host "Programa aberto depois da instalação: $($procs.Count -gt 0)"
+          $procs | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          if ($p.ExitCode -ne 0) { throw 'O instalador falhou' }
+          if (-not (Test-Path (Join-Path $app 'HarryDownloads.ps1'))) { throw 'O programa não foi instalado' }
+          if (-not (Test-Path (Join-Path $app 'tutoriais\08-canais-seguidos.mp4'))) { throw 'Os tutoriais não foram instalados' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instalador
+          path: saida/HarryDownloads-Instalador.exe
+
   release:
     runs-on: ubuntu-latest
-    needs: teste-windows
+    needs: [teste-windows, instalador]
     steps:
       - uses: actions/checkout@v4
 
@@ -92,18 +133,26 @@ jobs:
           if m:
               for item in re.findall(r"'((?:[^']|'')*)'", m.group(1)):
                   print('- ' + item.replace("''", "'"))
-          print("\nO programa instalado se atualiza sozinho. Para instalar do zero, baixe **HarryDownloads.zip**, extraia e execute **Instalar Harry Downloads.bat**.")
+          print("\nO programa instalado se atualiza sozinho. Para instalar do zero, baixe **HarryDownloads-Instalador.exe** e abra (ou baixe o **HarryDownloads.zip**, extraia e execute **Instalar Harry Downloads.bat**).")
           PY
           cat notas.md
         env:
           GH_TOKEN: ${{ github.token }}
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: instalador
+
       - name: Montar zip e publicar
         if: steps.ver.outputs.existe == '0' && github.ref == 'refs/heads/main'
         run: |
           zip -q -r HarryDownloads.zip HarryDownloads.ps1 "Instalar Harry Downloads.bat" "Diagnosticar Harry Downloads.bat" HarryDownloads-icone.ico tutoriais
-          gh release create "v${{ steps.ver.outputs.versao }}" HarryDownloads.zip \
+          gh release create "v${{ steps.ver.outputs.versao }}" HarryDownloads.zip HarryDownloads-Instalador.exe \
             --title "Harry Downloads ${{ steps.ver.outputs.versao }}" \
             --notes-file notas.md
+
+      - name: Anexar o instalador a uma versao ja publicada
+        if: steps.ver.outputs.existe == '1' && github.ref == 'refs/heads/main'
+        run: gh release upload "v${{ steps.ver.outputs.versao }}" HarryDownloads-Instalador.exe --clobber
         env:
           GH_TOKEN: ${{ github.token }}
