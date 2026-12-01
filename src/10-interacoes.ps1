@@ -38,7 +38,7 @@ function Update-UrlUi {
     if (($script:pasted -or $script:multi) -and $ui.UrlBox.Text -ne $script:pastedMarker) { $script:pasted = $null; $script:multi = $null }
     $script:site = if ($script:pasted) { 'Spotify' } elseif ($script:multi) { 'Multi' } elseif ($u) { Get-Site $u } else { '' }
     $ui.SiteBadge.Text = switch ($script:site) {
-        'YouTube'   { '▶  YouTube detectado' }
+        'YouTube'   { 'YouTube detectado' }
         'Instagram' { 'Instagram detectado: baixa na melhor qualidade disponível' }
         'Twitter'   { 'Twitter/X detectado: baixa na melhor qualidade disponível' }
         'TikTok'    { 'TikTok detectado: baixa na melhor qualidade disponível' }

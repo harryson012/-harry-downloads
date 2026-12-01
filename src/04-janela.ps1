@@ -640,7 +640,7 @@ try {
           </ListView>
         </Border>
         <WrapPanel Grid.Row="2" Margin="0,12,0,0">
-          <Button x:Name="HPlayBtn" Style="{StaticResource PrimaryBtn}" Content="▶  Tocar aqui" Margin="0,0,8,0"/>
+          <Button x:Name="HPlayBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE768;" Content="Tocar aqui" Margin="0,0,8,0"/>
           <Button x:Name="HOpenBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE8E5;" Content="Abrir arquivo" Margin="0,0,8,0"/>
           <Button x:Name="HCanvaBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE790;" Content="Usar no Canva" Margin="0,0,8,0"/>
           <Button x:Name="HFolderBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE838;" Content="Mostrar na pasta" Margin="0,0,8,0"/>
@@ -982,7 +982,7 @@ try {
               <StackPanel>
                 <TextBlock x:Name="WatchTitle" Text="Selecione um título" FontSize="18" FontWeight="Bold" TextWrapping="Wrap"/>
                 <TextBlock x:Name="WatchText" TextWrapping="Wrap" Margin="0,12,0,0" FontSize="14"/>
-                <Button x:Name="WatchOpenBtn" Style="{StaticResource PrimaryBtn}" Content="▶  Ver as opções no navegador" Margin="0,16,0,0" IsEnabled="False"/>
+                <Button x:Name="WatchOpenBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE774;" Content="Ver as opções no navegador" Margin="0,16,0,0" IsEnabled="False"/>
                 <TextBlock x:Name="WatchOverview" Style="{StaticResource Sub}" FontSize="13" Margin="0,14,0,0"/>
                 <TextBlock Style="{StaticResource Sub}" FontSize="11" Margin="0,16,0,0" Text="Disponibilidade fornecida pela JustWatch, via TMDB."/>
               </StackPanel>
