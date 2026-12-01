@@ -1,0 +1,34 @@
+name: Publicar versao
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ler versao do programa
+        id: ver
+        run: |
+          v=$(grep -m1 -oP "^\\\$AppVersion = '\K[0-9.]+" HarryDownloads.ps1)
+          echo "versao=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "v$v" >/dev/null 2>&1; then echo "existe=1" >> "$GITHUB_OUTPUT"; else echo "existe=0" >> "$GITHUB_OUTPUT"; fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Montar zip e publicar
+        if: steps.ver.outputs.existe == '0'
+        run: |
+          zip -q -r HarryDownloads.zip HarryDownloads.ps1 "Instalar Harry Downloads.bat" "Diagnosticar Harry Downloads.bat" HarryDownloads-icone.ico tutoriais
+          gh release create "v${{ steps.ver.outputs.versao }}" HarryDownloads.zip \
+            --title "Harry Downloads ${{ steps.ver.outputs.versao }}" \
+            --notes "Versao ${{ steps.ver.outputs.versao }}. O programa instalado se atualiza sozinho; para instalar do zero, baixe HarryDownloads.zip, extraia e execute 'Instalar Harry Downloads.bat'."
+        env:
+          GH_TOKEN: ${{ github.token }}

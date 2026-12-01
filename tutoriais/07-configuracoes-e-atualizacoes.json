@@ -1,0 +1,44 @@
+{
+ "segments": [
+  {
+   "t": 0.3,
+   "text": "Tutorial sete: Configurações e atualizações.",
+   "max": 4.47
+  },
+  {
+   "t": 4.92,
+   "text": "Abra as Configurações, no menu da esquerda.",
+   "max": 4.14
+  },
+  {
+   "t": 9.21,
+   "text": "Em Alterar pasta, você escolhe onde os arquivos baixados são salvos.",
+   "max": 6.14
+  },
+  {
+   "t": 15.5,
+   "text": "Se os downloads começarem a falhar, clique em Atualizar ferramentas agora.",
+   "max": 6.62
+  },
+  {
+   "t": 22.27,
+   "text": "Em Tema, você escolhe o visual claro, o escuro, ou o automático, que segue o tema do Windows. Logo abaixo, você liga ou desliga os avisos e a detecção de link copiado.",
+   "max": 14.06
+  },
+  {
+   "t": 36.48,
+   "text": "Em Atualização pela internet, coloque o endereço do seu repositório no GitHub e clique em Salvar. A partir daí, o programa se atualiza sozinho.",
+   "max": 12.14
+  },
+  {
+   "t": 48.77,
+   "text": "Se acontecer algum erro, clique em Gerar relatório de erro. Ele salva um arquivo na Área de Trabalho para você enviar ao suporte, sem senhas nem chaves.",
+   "max": 12.86
+  },
+  {
+   "t": 61.78,
+   "text": "Sem o GitHub, também é fácil: baixe o arquivo Harry Downloads ponto zip novo para a pasta Downloads e abra o programa. Ele encontra a versão nova e pergunta se pode atualizar.",
+   "max": 15.97
+  }
+ ]
+}

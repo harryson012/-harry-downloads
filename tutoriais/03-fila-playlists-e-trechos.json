@@ -1,0 +1,34 @@
+{
+ "segments": [
+  {
+   "t": 0.3,
+   "text": "Tutorial três: Fila, playlists e trechos.",
+   "max": 4.23
+  },
+  {
+   "t": 4.68,
+   "text": "Para baixar vários vídeos de uma vez, copie vários links juntos e clique em Colar.",
+   "max": 7.26
+  },
+  {
+   "t": 12.09,
+   "text": "Clique em Baixar agora. Cada link vira um item da fila, e eles são baixados um depois do outro.",
+   "max": 8.3
+  },
+  {
+   "t": 20.54,
+   "text": "Se o link for de uma playlist, a prévia mostra quantos vídeos ela tem. Clique em Escolher vídeos para marcar só os que você quer.",
+   "max": 11.65
+  },
+  {
+   "t": 32.34,
+   "text": "Para baixar só um pedaço de um vídeo, marque Baixar só um trecho e preencha o início e o fim, em minutos e segundos.",
+   "max": 9.98
+  },
+  {
+   "t": 42.47,
+   "text": "O botão Remover selecionado tira um item da fila, e Limpar concluídos tira os que já terminaram.",
+   "max": 9.68
+  }
+ ]
+}

@@ -1,0 +1,44 @@
+{
+ "segments": [
+  {
+   "t": 0.3,
+   "text": "Tutorial cinco: Filmes e séries livres.",
+   "max": 4.07
+  },
+  {
+   "t": 4.52,
+   "text": "Abra a seção Filmes e séries livres. Aqui ficam obras em domínio público ou com licença livre, que podem ser baixadas legalmente.",
+   "max": 11.02
+  },
+  {
+   "t": 15.69,
+   "text": "Escolha a categoria: filmes clássicos, séries antigas, desenhos, cinema mudo e várias outras.",
+   "max": 8.14
+  },
+  {
+   "t": 23.98,
+   "text": "Digite o nome do filme e clique em Buscar. Títulos em inglês costumam encontrar mais resultados.",
+   "max": 8.38
+  },
+  {
+   "t": 32.51,
+   "text": "Clique em um título para ver os detalhes, como o ano, a duração e se existe legenda.",
+   "max": 7.42
+  },
+  {
+   "t": 40.08,
+   "text": "Você pode baixar o arquivo torrent oficial do acervo, ou o vídeo direto.",
+   "max": 6.46
+  },
+  {
+   "t": 46.69,
+   "text": "Se o filme não tiver legenda no acervo, o programa procura e baixa uma em português, no OpenSubtitles. Tudo fica registrado no Histórico.",
+   "max": 11.66
+  },
+  {
+   "t": 58.5,
+   "text": "O arquivo torrent abre no seu programa de torrent, como o qBittorrent. E na categoria Filmes abertos da Blender, a legenda em português já vem junto com o filme.",
+   "max": 15.05
+  }
+ ]
+}

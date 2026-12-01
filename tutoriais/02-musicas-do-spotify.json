@@ -1,0 +1,54 @@
+{
+ "segments": [
+  {
+   "t": 0.3,
+   "text": "Tutorial dois: Músicas do Spotify.",
+   "max": 3.67
+  },
+  {
+   "t": 4.12,
+   "text": "No Spotify, copie o link de uma música, de um álbum ou de uma playlist pública.",
+   "max": 7.02
+  },
+  {
+   "t": 11.29,
+   "text": "No Harry Downloads, clique em Colar. As músicas do Spotify sempre vêm em MP3.",
+   "max": 6.86
+  },
+  {
+   "t": 18.3,
+   "text": "Escolha a qualidade do MP3 e clique em Baixar agora.",
+   "max": 4.86
+  },
+  {
+   "t": 23.31,
+   "text": "O programa baixa uma música por vez e mostra quantas ainda faltam, na fila e na barra de baixo.",
+   "max": 8.3
+  },
+  {
+   "t": 31.76,
+   "text": "E se a playlist tiver mais de cem músicas? Abra a playlist no aplicativo do Spotify.",
+   "max": 7.42
+  },
+  {
+   "t": 39.33,
+   "text": "Clique em uma música e aperte Control A, para selecionar todas.",
+   "max": 5.74
+  },
+  {
+   "t": 45.22,
+   "text": "Depois, aperte Control C, para copiar a lista.",
+   "max": 4.38
+  },
+  {
+   "t": 49.75,
+   "text": "Volte ao Harry Downloads e clique em Colar. Ele mostra quantas músicas foram coladas. Clique em Adicionar à fila: ela é baixada assim que a anterior terminar.",
+   "max": 13.34
+  },
+  {
+   "t": 63.24,
+   "text": "As músicas que você já baixou antes são puladas. Só as que faltam são baixadas.",
+   "max": 8.31
+  }
+ ]
+}

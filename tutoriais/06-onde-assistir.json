@@ -1,0 +1,34 @@
+{
+ "segments": [
+  {
+   "t": 0.3,
+   "text": "Tutorial seis: Onde assistir.",
+   "max": 3.27
+  },
+  {
+   "t": 3.72,
+   "text": "Quer assistir um filme ou série que é lançamento? Abra a seção Onde assistir.",
+   "max": 6.86
+  },
+  {
+   "t": 10.73,
+   "text": "Digite o nome do filme, da série ou do anime, e clique em Buscar.",
+   "max": 5.9
+  },
+  {
+   "t": 16.78,
+   "text": "Clique em um título para ver onde ele está disponível no Brasil: por assinatura, de graça, para alugar ou para comprar.",
+   "max": 10.22
+  },
+  {
+   "t": 27.15,
+   "text": "Clique em Ver as opções no navegador para abrir os links.",
+   "max": 5.26
+  },
+  {
+   "t": 32.56,
+   "text": "Uma dica: o botão Abrir no JustWatch faz a mesma busca direto no site.",
+   "max": 7.79
+  }
+ ]
+}
