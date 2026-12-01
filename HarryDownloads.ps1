@@ -10,9 +10,12 @@
 param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest)
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.8.0'
+$AppVersion = '1.8.1'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.8.1' = @(
+        'Corrigido o erro "Não foi possível criar um canal seguro para SSL/TLS" ao enviar arquivos: se a conexão segura do Windows falhar, o programa envia de outro jeito.'
+    )
     '1.8.0' = @(
         'Nova aba Enviar arquivos: mande arquivos e pastas grandes para qualquer pessoa, como no WeTransfer. O programa envia para a internet e te dá um link para compartilhar.',
         'O link pode ser copiado, enviado por e-mail ou pelo WhatsApp, e os envios ficam guardados na lista de enviados.'
@@ -229,6 +232,7 @@ $Common = @'
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]12288 } catch {}
 $UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36'
 
 function Send($m) { if ($sync.JobId) { $m.J = $sync.JobId }; $sync.Queue.Enqueue($m) }
@@ -957,6 +961,90 @@ function Send-Multipart([string]$url, $fields, [string]$fileField, [string]$path
         return $sr.ReadToEnd()
     } finally { $resp.Close() }
 }
+$DenoUpload = @"
+const [url, path, fieldsJson, fileField] = Deno.args;
+const fields = JSON.parse(fieldsJson);
+const boundary = '----HarryDownloads' + crypto.randomUUID().replace(/-/g, '');
+const enc = new TextEncoder();
+let head = '';
+for (const [k, v] of Object.entries(fields)) head += '--' + boundary + '\r\nContent-Disposition: form-data; name="' + k + '"\r\n\r\n' + v + '\r\n';
+const name = path.split(/[\\/]/).pop().replace(/["\r\n]/g, '');
+head += '--' + boundary + '\r\nContent-Disposition: form-data; name="' + fileField + '"; filename="' + name + '"\r\nContent-Type: application/octet-stream\r\n\r\n';
+const headB = enc.encode(head), tailB = enc.encode('\r\n--' + boundary + '--\r\n');
+const size = (await Deno.stat(path)).size;
+const file = await Deno.open(path, { read: true });
+const reader = file.readable.getReader();
+let sent = 0, last = 0;
+const body = new ReadableStream({
+  start(c) { c.enqueue(headB); },
+  async pull(c) {
+    const { done, value } = await reader.read();
+    if (done) { c.enqueue(tailB); c.close(); return; }
+    sent += value.length;
+    const now = Date.now();
+    if (now - last > 400 || sent === size) { last = now; console.log('P ' + sent + ' ' + size); }
+    c.enqueue(value);
+  }
+});
+const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'multipart/form-data; boundary=' + boundary, 'user-agent': 'HarryDownloads' }, body, duplex: 'half' });
+const t = new Uint8Array(await r.arrayBuffer());
+let b = ''; for (const x of t) b += String.fromCharCode(x);
+console.log('S ' + r.status);
+console.log('R ' + btoa(b));
+"@
+function Send-MultipartDeno([string]$url, $fields, [string]$fileField, [string]$path, [string]$label) {
+    $deno = Join-Path $Tools 'deno.exe'
+    if (-not (Test-Path -LiteralPath $deno)) { throw 'O Deno não está instalado (feche e abra o programa para ele baixar as ferramentas).' }
+    $js = Join-Path $env:TEMP 'harry-envio.js'
+    [IO.File]::WriteAllText($js, $DenoUpload, (New-Object System.Text.UTF8Encoding($false)))
+    $h = @{}; foreach ($k in $fields.Keys) { $h[$k] = "$($fields[$k])" }
+    $fj = (ConvertTo-Json -InputObject $h -Compress)
+    $hostName = ([Uri]$url).Host
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $deno
+    $psi.Arguments = "run --quiet --no-prompt --allow-net=$hostName --allow-read=$(Quote-Arg $path) $(Quote-Arg $js) $(Quote-Arg $url) $(Quote-Arg $path) $(Quote-Arg $fj) $(Quote-Arg $fileField)"
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $psi.EnvironmentVariables['DENO_NO_UPDATE_CHECK'] = '1'
+    $pr = [Diagnostics.Process]::Start($psi)
+    $sync.Proc = $pr
+    $errTask = $pr.StandardError.ReadToEndAsync()
+    $t0 = [Diagnostics.Stopwatch]::StartNew()
+    $status = 0; $resp = ''
+    while ($null -ne ($line = $pr.StandardOutput.ReadLine())) {
+        if ($sync.Cancel) { try { $pr.Kill() } catch {}; throw 'Envio cancelado.' }
+        if ($line -match '^P (\d+) (\d+)$') {
+            $sent = [double]$Matches[1]; $tot = [double]$Matches[2]
+            $ms = $t0.ElapsedMilliseconds
+            $vel = if ($ms -gt 0) { $sent / ($ms / 1000.0) } else { 0 }
+            $resta = if ($vel -gt 0) { ($tot - $sent) / $vel } else { -1 }
+            $pct = [Math]::Round(100.0 * $sent / [Math]::Max(1, $tot), 1)
+            if ($pct -ge 100) { Send @{ T = 'xprog'; V = 100; Sent = $tot; Total = $tot; Speed = 0; Eta = 0; S = 'Finalizando... (o serviço está processando o arquivo)' } }
+            else { Send @{ T = 'xprog'; V = $pct; Sent = $sent; Total = $tot; Speed = $vel; Eta = $resta; S = $label } }
+        } elseif ($line -match '^S (\d+)$') { $status = [int]$Matches[1] }
+        elseif ($line -match '^R (.*)$') { try { $resp = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Matches[1])) } catch {} }
+    }
+    $pr.WaitForExit()
+    $sync.Proc = $null
+    if ($sync.Cancel) { throw 'Envio cancelado.' }
+    if ($status -eq 0) { $e = ($errTask.Result -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 2) -join ' '; throw "Não foi possível enviar: $e" }
+    if ($status -ge 400) { throw "O serviço de envio deu erro ($status)." }
+    return $resp
+}
+function Send-Upload([string]$url, $fields, [string]$fileField, [string]$path, [string]$label) {
+    if ($env:HARRY_FORCE_DENO -eq '1') { return (Send-MultipartDeno $url $fields $fileField $path $label) }
+    try { return (Send-Multipart $url $fields $fileField $path $label) }
+    catch {
+        if ($sync.Cancel) { throw }
+        $m = "$($_.Exception.Message) $($_.Exception.InnerException.Message)"
+        if ($m -match 'SSL|TLS|seguro|secure|trust|confian|anulada|aborted|closed|fechada|conex|connection') {
+            Send @{ T = 'xprog'; V = 0; S = 'A conexão segura do Windows falhou; tentando de outro jeito...' }
+            return (Send-MultipartDeno $url $fields $fileField $path $label)
+        }
+        throw
+    }
+}
 $tmpZip = $null
 try {
     $paths = @($Paths | Where-Object { $_ -and (Test-Path -LiteralPath $_) })
@@ -1003,7 +1091,7 @@ try {
     $link = $null; $servico = ''; $aviso = ''
     if ($Service -eq 'litterbox') {
         try {
-            $txt = Send-Multipart 'https://litterbox.catbox.moe/resources/internals/api.php' ([ordered]@{ reqtype = 'fileupload'; time = $Time }) 'fileToUpload' $arquivo $label
+            $txt = Send-Upload 'https://litterbox.catbox.moe/resources/internals/api.php' ([ordered]@{ reqtype = 'fileupload'; time = $Time }) 'fileToUpload' $arquivo $label
             $txt = "$txt".Trim()
             if ($txt -notmatch '^https?://\S+$') { throw "O serviço de envio recusou o arquivo: $txt" }
             $link = $txt; $servico = 'Litterbox'
@@ -1016,7 +1104,7 @@ try {
         }
     }
     if (-not $link) {
-        $txt = Send-Multipart 'https://upload.gofile.io/uploadfile' @{} 'file' $arquivo $label
+        $txt = Send-Upload 'https://upload.gofile.io/uploadfile' @{} 'file' $arquivo $label
         $j = $txt | ConvertFrom-Json
         if ("$($j.status)" -ne 'ok') { throw "O serviço de envio respondeu: $($j.status)" }
         $link = "$($j.data.downloadPage)"
@@ -4400,6 +4488,7 @@ $ui.SendCancelBtn.Add_Click({
     $script:xsync.Cancel = $true
     $ui.SendStatus.Text = 'Cancelando...'
     try { if ($script:xsync.XReq) { $script:xsync.XReq.Abort() } } catch {}
+    try { if ($script:xsync.Proc) { $script:xsync.Proc.Kill() } } catch {}
 })
 $ui.SendCopyBtn.Add_Click({ try { [Windows.Clipboard]::SetText($ui.SendLink.Text); $ui.SendStatus.Text = '📋  Link copiado.' } catch {} })
 $ui.SendOpenBtn.Add_Click({ if ($ui.SendLink.Text) { Start-Process $ui.SendLink.Text } })
@@ -4694,14 +4783,15 @@ if ($SelfTest) {
                 $left = @($script:queue | Where-Object { $_.State -in @('pending', 'running') }).Count
                 if ($left -gt 0 -and ((Get-Date) - $script:netStart).TotalMinutes -lt 8) { return }
                 # depois dos downloads: envia o MP3 baixado pelos dois serviços de envio
-                if (-not $script:netX) { $script:netX = @(@('gofile', ''), @('litterbox', '1h')); $script:netXi = 0 }
+                if (-not $script:netX) { $script:netX = @(@('gofile', '', ''), @('litterbox', '1h', ''), @('gofile', '', 'deno'), @('litterbox', '1h', 'deno')); $script:netXi = 0 }
                 if ($script:sending -and ((Get-Date) - $script:netStart).TotalMinutes -lt 12) { return }
-                if ($script:netXi -gt 0) { $script:selfLog.Add("ENVIO $($script:netX[$script:netXi - 1][0]): $($ui.SendStatus.Text) | link: $(if ($ui.SendResult.Visibility -eq 'Visible') { $ui.SendLink.Text } else { '-' })") }
+                if ($script:netXi -gt 0) { $script:selfLog.Add("ENVIO $($script:netX[$script:netXi - 1][0]) $($script:netX[$script:netXi - 1][2]): $($ui.SendStatus.Text) | link: $(if ($ui.SendResult.Visibility -eq 'Visible') { $ui.SendLink.Text } else { '-' })") }
                 if ($script:netXi -lt $script:netX.Count) {
                     $mp3 = Get-ChildItem -LiteralPath $script:Out -Recurse -Filter '*.mp3' -File | Select-Object -First 1
                     if ($mp3) {
                         $o = $script:netX[$script:netXi]; $script:netXi++
                         $ui.SendResult.Visibility = 'Collapsed'
+                        $env:HARRY_FORCE_DENO = if ($o[2] -eq 'deno') { '1' } else { '' }
                         Start-Transfer @($mp3.FullName) $o[0] $o[1] 'teste'
                         return
                     }
