@@ -2192,10 +2192,11 @@ $TutMeta = @(
     @{ File = '01-baixar-videos-e-musicas.mp4'; Title = '1. Baixar vídeos e músicas'; Desc = 'Prévia do link, formato, qualidade, fila e aviso quando terminar.'; Dur = '1:30' },
     @{ File = '02-musicas-do-spotify.mp4'; Title = '2. Músicas do Spotify'; Desc = 'Músicas, álbuns e playlists, inclusive as com mais de 100 músicas.'; Dur = '1:11' },
     @{ File = '03-fila-playlists-e-trechos.mp4'; Title = '3. Fila, playlists e trechos'; Desc = 'Vários links de uma vez, escolher vídeos da playlist e baixar só um trecho.'; Dur = '0:52' },
-    @{ File = '04-historico.mp4'; Title = '4. Histórico'; Desc = 'Abrir, achar na pasta e baixar de novo o que você já baixou.'; Dur = '0:43' },
+    @{ File = '04-historico.mp4'; Title = '4. Histórico'; Desc = 'Procurar, tocar aqui dentro, abrir e baixar de novo o que você já baixou.'; Dur = '0:59' },
     @{ File = '05-filmes-e-series-livres.mp4'; Title = '5. Filmes e séries livres'; Desc = 'Buscar, baixar o .torrent ou o vídeo, e a legenda em português.'; Dur = '1:13' },
     @{ File = '06-onde-assistir.mp4'; Title = '6. Onde assistir'; Desc = 'Em quais serviços um filme, série ou anime está no Brasil.'; Dur = '0:40' },
-    @{ File = '07-configuracoes-e-atualizacoes.mp4'; Title = '7. Configurações e atualizações'; Desc = 'Pasta, tema escuro, avisos, atualizações e relatório de erro.'; Dur = '1:14' }
+    @{ File = '07-configuracoes-e-atualizacoes.mp4'; Title = '7. Configurações e atualizações'; Desc = 'Downloads ao mesmo tempo, cores, relógio, atualizações e backup.'; Dur = '1:37' },
+    @{ File = '08-canais-seguidos.mp4'; Title = '8. Canais seguidos'; Desc = 'Siga canais e playlists e receba os vídeos novos sozinho.'; Dur = '1:03' }
 )
 function Get-TutDir {
     foreach ($d in @((Join-Path $AppDir 'tutoriais'), (Join-Path $PSScriptRoot 'tutoriais'))) {
@@ -4159,6 +4160,33 @@ if ($SelfTest) {
         Self-Step 'novidades (montagem)' { if (@($Novidades.Keys)[0] -ne $AppVersion) { throw "a primeira versão em Novidades não é $AppVersion" } }
         Self-Step 'status' { Handle-Msg @{ T = 'prog'; S = 'teste'; V = 50 }; Handle-Msg @{ T = 'log'; V = 'teste' } }
         $out = Join-Path $env:TEMP 'harry-selftest.txt'
+        if ($env:HARRY_NETTEST -eq '1') {
+            # Teste de download de verdade: 3 itens na fila, 3 ao mesmo tempo
+            $script:Out = Join-Path $env:TEMP 'harry-downloads-teste'
+            $script:Cfg.Parallel = 3; $script:Cfg.Organize = $true
+            Start-Bg $JobTools @{ Deno = $false } 'tools'
+            foreach ($t in @(@('https://download.samplelib.com/mp4/sample-5s.mp4', 'video'), @('https://download.samplelib.com/mp4/sample-5s.mp4', 'mp3'), @('https://vimeo.com/76979871', 'mp3'))) {
+                Add-QueueItem (New-QItem $t[0] $t[1] '720' '192' $false $false $null $null $null "teste $($t[1])")
+            }
+            $script:netStart = Get-Date
+            $netTimer = New-Object System.Windows.Threading.DispatcherTimer
+            $netTimer.Interval = [TimeSpan]::FromSeconds(3)
+            $netTimer.Add_Tick({
+                $left = @($script:queue | Where-Object { $_.State -in @('pending', 'running') }).Count
+                if ($left -gt 0 -and ((Get-Date) - $script:netStart).TotalMinutes -lt 8) { return }
+                $netTimer.Stop()
+                foreach ($q in $script:queue) { $script:selfLog.Add("DOWNLOAD $($q.State) | $($q.Kind) | $($q.Title) | $($q.Status)") }
+                if (Test-Path -LiteralPath $script:Out) { Get-ChildItem -LiteralPath $script:Out -Recurse -File | ForEach-Object { $script:selfLog.Add("ARQUIVO $($_.FullName.Substring($script:Out.Length)) ($($_.Length) bytes)") } }
+                $script:selfLog.Add('--- detalhes ---')
+                foreach ($l in ($ui.LogBox.Text -split "`r?`n" | Select-Object -Last 60)) { $script:selfLog.Add($l) }
+                $script:selfLog.Add("TOTAL_FALHAS=$($script:selfFail)")
+                [IO.File]::WriteAllLines($out, $script:selfLog, [Text.Encoding]::UTF8)
+                Quit-App
+            })
+            $netTimer.Start()
+            $guard.Stop()
+            return
+        }
         $script:selfLog.Add("TOTAL_FALHAS=$($script:selfFail)")
         [IO.File]::WriteAllLines($out, $script:selfLog, [Text.Encoding]::UTF8)
         Quit-App

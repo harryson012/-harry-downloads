@@ -28,6 +28,23 @@ jobs:
           if (Test-Path $log) { Write-Host '--- harry.log ---'; Get-Content $log -Tail 40 }
           if ($bad) { exit 1 }
 
+  teste-download:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Baixar de verdade (3 itens ao mesmo tempo) - informativo
+        shell: powershell
+        run: |
+          $env:HARRY_NETTEST = '1'
+          $p = Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', "$PWD\HarryDownloads.ps1", '-SelfTest' -PassThru
+          if (-not $p.WaitForExit(660000)) { try { $p.Kill() } catch {}; Write-Host 'Travou.' }
+          $f = Join-Path $env:TEMP 'harry-selftest.txt'
+          if (Test-Path $f) { Get-Content $f }
+          $e = Join-Path $env:LOCALAPPDATA 'HarryDownloads\erro-ao-abrir.txt'
+          if (Test-Path $e) { Get-Content $e }
+
   release:
     runs-on: ubuntu-latest
     needs: teste-windows

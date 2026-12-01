@@ -1,0 +1,34 @@
+{
+ "segments": [
+  {
+   "t": 0.3,
+   "text": "Tutorial oito: Canais seguidos.",
+   "max": 3.43
+  },
+  {
+   "t": 3.88,
+   "text": "Para receber os vídeos novos de um canal sem precisar lembrar, abra Canais seguidos, no menu da esquerda.",
+   "max": 9.1
+  },
+  {
+   "t": 13.13,
+   "text": "Cole o link do canal ou da playlist, e escolha se quer os vídeos, ou só o áudio em MP3.",
+   "max": 7.66
+  },
+  {
+   "t": 20.94,
+   "text": "Clique em Seguir. Os vídeos que o canal já tem ficam marcados como vistos; daqui para frente, cada vídeo novo é baixado sozinho.",
+   "max": 10.94
+  },
+  {
+   "t": 32.03,
+   "text": "Com o programa aberto, ele confere os canais a cada seis horas. Se quiser conferir agora, clique em Verificar agora. Os vídeos novos entram na fila de downloads.",
+   "max": 13.58
+  },
+  {
+   "t": 45.76,
+   "text": "Dica: com a opção do relógio ligada nas Configurações, o programa continua conferindo os canais mesmo com a janela fechada. Para parar de receber um canal, selecione e clique em Deixar de seguir.",
+   "max": 17.59
+  }
+ ]
+}

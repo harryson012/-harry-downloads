@@ -17,23 +17,28 @@
   },
   {
    "t": 15.5,
-   "text": "Em Tema, você escolhe o visual claro, o escuro, ou o automático, que segue o tema do Windows. Logo abaixo, você liga ou desliga os avisos e a detecção de link copiado.",
-   "max": 14.06
+   "text": "Em Downloads, você escolhe quantos itens a fila baixa ao mesmo tempo, até três. Logo abaixo, o programa pode organizar a pasta em Vídeos e Músicas, separados por site, e avisar quando você tenta baixar algo que já tem.",
+   "max": 18.14
   },
   {
-   "t": 29.71,
+   "t": 33.79,
+   "text": "Em Aparência, você escolhe o tema claro, escuro ou automático, e a cor do programa. Com a opção do relógio ligada, ao fechar a janela o Harry Downloads continua perto do relógio e oferece baixar os links que você copiar. Ele também pode abrir junto com o Windows.",
+   "max": 21.74
+  },
+  {
+   "t": 55.68,
    "text": "Em Atualização pela internet, você não precisa configurar nada: o programa procura versões novas sozinho e se atualiza. Se quiser conferir na hora, clique em Verificar atualizações agora.",
    "max": 15.66
   },
   {
-   "t": 45.52,
-   "text": "Se acontecer algum erro, clique em Gerar relatório de erro. Ele salva um arquivo na Área de Trabalho para você enviar ao suporte, sem senhas nem chaves.",
-   "max": 12.86
+   "t": 71.49,
+   "text": "Em Backup, você salva o histórico, os canais seguidos e as preferências em um arquivo. No outro computador, é só clicar em Restaurar backup.",
+   "max": 11.9
   },
   {
-   "t": 58.53,
-   "text": "Sem o GitHub, também é fácil: baixe o arquivo Harry Downloads ponto zip novo para a pasta Downloads e abra o programa. Ele encontra a versão nova e pergunta se pode atualizar.",
-   "max": 15.99
+   "t": 83.54,
+   "text": "Se acontecer algum erro, clique em Gerar relatório de erro. Ele salva um arquivo na Área de Trabalho para você enviar ao suporte, sem senhas nem chaves.",
+   "max": 14.14
   }
  ]
 }

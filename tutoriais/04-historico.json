@@ -12,23 +12,28 @@
   },
   {
    "t": 10.17,
-   "text": "Clique em um item e em Abrir arquivo, ou dê dois cliques nele, para abrir o vídeo ou a música.",
-   "max": 8.22
+   "text": "Para achar algo rápido, escreva parte do nome no campo de busca. Ao lado, dá para mostrar só vídeos, só músicas ou só filmes.",
+   "max": 10.7
   },
   {
-   "t": 18.54,
-   "text": "Mostrar na pasta abre a pasta do arquivo, com ele já selecionado.",
-   "max": 5.9
+   "t": 21.02,
+   "text": "Clique em um item e em Tocar aqui. O áudio ou o vídeo toca aqui dentro, com botão de pausa e barra para avançar.",
+   "max": 9.66
   },
   {
-   "t": 24.59,
+   "t": 30.83,
+   "text": "Abrir arquivo abre no programa do Windows, e Mostrar na pasta abre a pasta com o arquivo já selecionado.",
+   "max": 9.02
+  },
+  {
+   "t": 40.0,
    "text": "Baixar de novo coloca o mesmo link na fila, com o mesmo formato. É útil se você apagou o arquivo.",
    "max": 8.46
   },
   {
-   "t": 33.2,
+   "t": 48.61,
    "text": "Remover do histórico e Limpar histórico apagam só a lista. Os arquivos baixados continuam no computador.",
-   "max": 10.32
+   "max": 10.31
   }
  ]
 }
