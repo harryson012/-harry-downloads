@@ -1,6 +1,7 @@
 ﻿<#
     Harry Downloads 1.0
-    Baixa vídeos e músicas (YouTube, Instagram, Twitter/X, Spotify) e
+    Baixa vídeos e músicas (YouTube, Instagram, Twitter/X, TikTok, Facebook,
+    SoundCloud, Twitch, Vimeo, Spotify) e
     filmes, séries e desenhos em domínio público (Internet Archive).
 
     Instalar:  powershell -ExecutionPolicy Bypass -File HarryDownloads.ps1 -Install
@@ -9,7 +10,20 @@
 param([switch]$Install, [switch]$Diagnose)
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.5.7'
+$AppVersion = '1.6.0'
+# O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
+$Novidades = [ordered]@{
+    '1.6.0' = @(
+        'Agora baixa também do TikTok, Facebook, SoundCloud, Twitch e Vimeo.',
+        'As músicas (MP3 e M4A) vêm com capa quadrada, artista, título, álbum e número da faixa.',
+        'O motor de download se atualiza sozinho toda semana, e quando um download falha o programa se atualiza e tenta de novo.',
+        'Esta tela de Novidades: depois de cada atualização você vê o que mudou.'
+    )
+    '1.5.7' = @(
+        'O endereço de atualização no GitHub já vem configurado e não aparece mais para edição.',
+        'Histórico foi para cima de Tutoriais no menu.'
+    )
+}
 $AppDir     = Join-Path $env:LOCALAPPDATA 'HarryDownloads'
 $Tools      = Join-Path $AppDir 'ferramentas'
 $ConfigPath = Join-Path $AppDir 'config.json'
@@ -136,6 +150,11 @@ function Get-Site([string]$u) {
     if ($u -match 'instagram\.com') { return 'Instagram' }
     if ($u -match 'twitter\.com|(^|[/.])x\.com/') { return 'Twitter' }
     if ($u -match 'youtube\.com|youtu\.be') { return 'YouTube' }
+    if ($u -match 'tiktok\.com') { return 'TikTok' }
+    if ($u -match 'facebook\.com|fb\.watch|(^|[/.])fb\.com/') { return 'Facebook' }
+    if ($u -match 'soundcloud\.com|snd\.sc') { return 'SoundCloud' }
+    if ($u -match 'twitch\.tv') { return 'Twitch' }
+    if ($u -match 'vimeo\.com') { return 'Vimeo' }
     return 'Outro'
 }
 
@@ -167,7 +186,29 @@ function Quote-Arg([string]$s) {
     return '"' + $s + '"'
 }
 
-function Ensure-Tools([switch]$Update) {
+# Capa das músicas: recorta a miniatura no centro, em formato quadrado
+$CoverPpa = 'ThumbnailsConvertor+ffmpeg_o:-c:v mjpeg -vf crop="''if(gt(ih,iw),iw,ih)'':''if(gt(iw,ih),ih,iw)''"'
+function Get-CoverArgs { return @('--embed-thumbnail', '--convert-thumbnails', 'jpg', '--ppa', $CoverPpa) }
+# Artista, título, álbum e faixa nas músicas baixadas
+function Get-MusicMetaArgs {
+    return @('--embed-metadata',
+             '--parse-metadata', 'post_process:title:%(artist)s - %(title)s',
+             '--replace-in-metadata', 'post_process:title', '(?i)\s*[\(\[](?:official|oficial|lyrics?|letra|audio|áudio|video|vídeo|clipe|clip|visualizer|hd|4k)[^\)\]]*[\)\]]', '',
+             '--parse-metadata', 'post_process:%(album,playlist_title|)s:%(meta_album)s',
+             '--parse-metadata', 'post_process:%(playlist_index|)s:%(meta_track)s')
+}
+
+function Update-Deno {
+    $dn = Join-Path $Tools 'deno.exe'
+    if (-not (Test-Path -LiteralPath $dn)) { return }
+    Status 'Atualizando o Deno...' -1
+    try {
+        $p = Start-Process -FilePath $dn -ArgumentList @('upgrade', '--quiet') -WindowStyle Hidden -PassThru
+        if (-not $p.WaitForExit(240000)) { try { $p.Kill() } catch {} }
+    } catch {}
+}
+
+function Ensure-Tools([switch]$Update, [switch]$Deno) {
     New-Item -ItemType Directory -Force -Path $Tools | Out-Null
     $yt = Join-Path $Tools 'yt-dlp.exe'
     if (-not (Test-Path -LiteralPath $yt)) {
@@ -176,6 +217,7 @@ function Ensure-Tools([switch]$Update) {
     } elseif ($Update) {
         Status 'Procurando atualizações...' -1
         try { Run-YtDlp @('-U') | Out-Null } catch {}
+        if ($Deno) { Update-Deno }
     }
     if (-not (Test-Path -LiteralPath (Join-Path $Tools 'deno.exe'))) {
         Status 'Baixando o Deno (só na primeira vez)...' -1
@@ -203,6 +245,17 @@ function Ensure-Tools([switch]$Update) {
 }
 
 function Run-YtDlp([string[]]$a) {
+    $code = Run-YtDlpOnce $a
+    $i = [array]::IndexOf($a, $CoverPpa)
+    if ($code -ne 0 -and $i -ge 1 -and -not $sync.Cancel -and "$($sync.LastErr)" -match 'humbnail|Convertor|crop|mjpeg') {
+        Log 'A capa deu problema; baixando de novo sem recortar a capa...'
+        $b = @(for ($k = 0; $k -lt $a.Count; $k++) { if ($k -ne $i -and $k -ne ($i - 1)) { $a[$k] } })
+        $code = Run-YtDlpOnce $b
+    }
+    return $code
+}
+
+function Run-YtDlpOnce([string[]]$a) {
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = Join-Path $Tools 'yt-dlp.exe'
     $all = @('--newline', '--encoding', 'utf-8', '--ffmpeg-location', $Tools,
@@ -236,6 +289,7 @@ function Run-YtDlp([string[]]$a) {
     }
     $p.WaitForExit()
     $err = $errTask.Result
+    $sync.LastErr = $err
     if ($err) {
         $err -split "`r?`n" | Where-Object { $_ -match 'ERROR' } | Select-Object -Last 3 | ForEach-Object { Log $_ }
     }
@@ -556,7 +610,7 @@ function Invoke-Spotify([string]$Url, [string]$Out, [string]$Bitrate) {
         if ($existentes.ContainsKey($semNumero.ToLowerInvariant())) { Log "Já baixada: $semNumero"; $ok++; continue }
         Status "$($sync.Prefix)Procurando: $($f.Artista) - $($f.Titulo)" -1
         $a = @('--no-playlist', '-f', 'ba/b', '-x', '--audio-format', 'mp3', '--audio-quality', "$($Bitrate)K",
-               '--embed-thumbnail', '--embed-metadata',
+               '--embed-metadata') + (Get-CoverArgs) + @(
                '--parse-metadata', ((MetaLit $f.Titulo) + ':(?P<meta_title>.+)'),
                '--parse-metadata', ((MetaLit $f.Artista) + ':(?P<meta_artist>.+)'))
         if ($tipo -eq 'album') { $a += @('--parse-metadata', ((MetaLit $nome) + ':(?P<meta_album>.+)')) }
@@ -576,11 +630,12 @@ function Invoke-Spotify([string]$Url, [string]$Out, [string]$Bitrate) {
 #  Tarefas em segundo plano
 # ======================================================================
 $JobTools = @'
+if ($Quiet) { function Status { } }
 try {
-    Ensure-Tools -Update
-    Send @{ T = 'tools'; Ok = $true }
+    Ensure-Tools -Update -Deno:([bool]$Deno)
+    Send @{ T = 'tools'; Ok = $true; Quiet = [bool]$Quiet; Deno = [bool]$Deno }
 } catch {
-    Send @{ T = 'tools'; Ok = $false; Msg = $_.Exception.Message }
+    Send @{ T = 'tools'; Ok = $false; Quiet = [bool]$Quiet; Msg = $_.Exception.Message }
 }
 '@
 
@@ -604,7 +659,7 @@ try {
     $sync.PrintFile = Join-Path $env:TEMP ('harry_arquivos_{0}.txt' -f [guid]::NewGuid().ToString('N'))
     Ensure-Tools
     $site = Get-Site $Url
-    $social = $site -in @('Instagram', 'Twitter')
+    $social = $site -in @('Instagram', 'Twitter', 'TikTok', 'Facebook')
     $ok = $false
     if ($site -eq 'Spotify') {
         $ok = Invoke-Spotify -Url $Url -Out (Join-Path $Out 'Spotify') -Bitrate $Bitrate
@@ -621,15 +676,15 @@ try {
                 if ($sync.HasFF) { $fa += @('--convert-subs', 'srt') }
             }
         } elseif ($Mode -eq 'mp3') {
-            $fa = @('-f', 'ba/b', '-x', '--audio-format', 'mp3', '--audio-quality', "$($Bitrate)K", '--embed-thumbnail', '--embed-metadata')
+            $fa = @('-f', 'ba/b', '-x', '--audio-format', 'mp3', '--audio-quality', "$($Bitrate)K") + (Get-CoverArgs) + (Get-MusicMetaArgs)
         } else {
-            if ($sync.HasFF) { $fa = @('-f', 'ba[ext=m4a]/ba/b', '-x', '--audio-format', 'm4a', '--embed-metadata') }
+            if ($sync.HasFF) { $fa = @('-f', 'ba[ext=m4a]/ba/b', '-x', '--audio-format', 'm4a') + (Get-CoverArgs) + (Get-MusicMetaArgs) }
             else { $fa = @('-f', 'ba[ext=m4a]/ba') }
         }
         if ($social) {
             $pl = @('--yes-playlist')
             $tpl = Join-Path $Out "$site\%(uploader_id,uploader,channel)s - %(id)s%(playlist_index& - {}|)s.%(ext)s"
-        } elseif ($Playlist -or $Items) {
+        } elseif ($Playlist -or $Items -or ($site -eq 'SoundCloud' -and $Url -match '/sets/')) {
             $pl = @('--yes-playlist')
             $tpl = Join-Path $Out '%(playlist_title)s\%(playlist_index)03d - %(title)s.%(ext)s'
         } else {
@@ -646,6 +701,20 @@ try {
         Status 'Conectando...' -1
         $base = $pl + $fa + @('-o', $tpl)
         $code = Run-YtDlp ($base + @($Url))
+        if ($code -ne 0 -and -not $sync.Cancel -and -not $social) {
+            # O site pode ter mudado: atualiza o motor de download e tenta mais uma vez
+            Log 'Não deu certo. Atualizando o motor de download e tentando de novo...'
+            Status 'Atualizando o motor de download...' -1
+            $before = (Get-Item -LiteralPath (Join-Path $Tools 'yt-dlp.exe')).LastWriteTimeUtc
+            $pf = $sync.PrintFile; $sync.PrintFile = $null
+            try { Run-YtDlp @('-U') | Out-Null } catch {}
+            $sync.PrintFile = $pf
+            if ((Get-Item -LiteralPath (Join-Path $Tools 'yt-dlp.exe')).LastWriteTimeUtc -ne $before) {
+                $sync.ToolsUpdated = $true
+                Status 'Tentando de novo...' -1
+                $code = Run-YtDlp ($base + @($Url))
+            } else { Log 'O motor de download já estava atualizado.' }
+        }
         if ($code -ne 0 -and -not $sync.Cancel -and $social) {
             Log "O $site pode estar pedindo login. Tentando com o login dos seus navegadores..."
             foreach ($c in (Get-CookieSources)) {
@@ -1244,7 +1313,7 @@ try {
       <ScrollViewer x:Name="PanelDownload" VerticalScrollBarVisibility="Auto" Padding="30,26,30,16">
         <StackPanel>
           <TextBlock Text="Baixar vídeos e músicas" Style="{StaticResource H1}"/>
-          <TextBlock Text="Cole um link do YouTube, Instagram, Twitter/X ou Spotify, ou uma lista de músicas copiada do app do Spotify." Style="{StaticResource Sub}" Margin="0,4,0,18"/>
+          <TextBlock Text="Cole um link do YouTube, Instagram, TikTok, Twitter/X, Facebook, SoundCloud, Twitch, Vimeo ou Spotify, ou uma lista de músicas copiada do app do Spotify." Style="{StaticResource Sub}" Margin="0,4,0,18"/>
 
           <Border Style="{StaticResource Card}">
             <StackPanel>
@@ -1700,6 +1769,7 @@ try {
               <TextBlock x:Name="AboutText" Style="{StaticResource Sub}"/>
               <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                 <Button x:Name="SetReportBtn" Style="{StaticResource SecondaryBtn}" Content="🩺  Gerar relatório de erro"/>
+                <Button x:Name="NewsBtn" Style="{StaticResource SecondaryBtn}" Content="✨  Ver novidades" Margin="8,0,0,0"/>
                 <Button x:Name="UninstallBtn" Style="{StaticResource SecondaryBtn}" Content="Desinstalar o Harry Downloads" Margin="8,0,0,0"/>
               </StackPanel>
             </StackPanel>
@@ -1766,7 +1836,9 @@ $script:Out = Get-DefaultOut
 # Chaves de API já configuradas (podem ser trocadas em Configurações)
 $script:Os = @{ ApiKey = 'MyLHkXVWHCq9VXVhYF8XUADYnCXGbiqY'; User = ''; Pass = '' }
 $script:Tmdb = '1485bfd80bb152ed6521227ffee9d682'
-$script:Cfg = @{ Theme = 'auto'; Notify = $true; ClipWatch = $true; GhRepo = 'harryson012/-harry-downloads'; AutoUpd = $true }
+$script:Cfg = @{ Theme = 'auto'; Notify = $true; ClipWatch = $true; GhRepo = 'harryson012/-harry-downloads'; AutoUpd = $true
+                 ToolsUpd = ''; DenoUpd = ''; LastSeen = '' }
+$script:hadConfig = Test-Path -LiteralPath $ConfigPath
 try {
     if (Test-Path -LiteralPath $ConfigPath) {
         $cfgFile = Get-Content -LiteralPath $ConfigPath -Raw | ConvertFrom-Json
@@ -1777,6 +1849,7 @@ try {
         if ($null -ne $cfgFile.Notify) { $script:Cfg.Notify = [bool]$cfgFile.Notify }
         if ($null -ne $cfgFile.ClipWatch) { $script:Cfg.ClipWatch = [bool]$cfgFile.ClipWatch }
         if ($null -ne $cfgFile.AutoUpd) { $script:Cfg.AutoUpd = [bool]$cfgFile.AutoUpd }
+        foreach ($k in @('ToolsUpd', 'DenoUpd', 'LastSeen')) { if ($cfgFile.$k) { $script:Cfg[$k] = "$($cfgFile.$k)" } }
         if ($cfgFile.OsUser) { $script:Os.User = "$($cfgFile.OsUser)" }
         if ($cfgFile.OsPass) {
             try {
@@ -1888,7 +1961,7 @@ function Offer-Update([switch]$Manual) {
 
 # ---------- Tutoriais ----------
 $TutMeta = @(
-    @{ File = '01-baixar-videos-e-musicas.mp4'; Title = '1. Baixar vídeos e músicas'; Desc = 'Prévia do link, formato, qualidade, fila e aviso quando terminar.'; Dur = '1:29' },
+    @{ File = '01-baixar-videos-e-musicas.mp4'; Title = '1. Baixar vídeos e músicas'; Desc = 'Prévia do link, formato, qualidade, fila e aviso quando terminar.'; Dur = '1:30' },
     @{ File = '02-musicas-do-spotify.mp4'; Title = '2. Músicas do Spotify'; Desc = 'Músicas, álbuns e playlists, inclusive as com mais de 100 músicas.'; Dur = '1:11' },
     @{ File = '03-fila-playlists-e-trechos.mp4'; Title = '3. Fila, playlists e trechos'; Desc = 'Vários links de uma vez, escolher vídeos da playlist e baixar só um trecho.'; Dur = '0:52' },
     @{ File = '04-historico.mp4'; Title = '4. Histórico'; Desc = 'Abrir, achar na pasta e baixar de novo o que você já baixou.'; Dur = '0:43' },
@@ -1966,7 +2039,8 @@ function Save-Config {
     $enc = ''
     if ($script:Os.Pass) { $enc = ConvertTo-SecureString $script:Os.Pass -AsPlainText -Force | ConvertFrom-SecureString }
     @{ Out = $script:Out; OsApiKey = $script:Os.ApiKey; OsUser = $script:Os.User; OsPass = $enc; Tmdb = $script:Tmdb
-       Theme = $script:Cfg.Theme; Notify = $script:Cfg.Notify; ClipWatch = $script:Cfg.ClipWatch; GhRepo = $script:Cfg.GhRepo; AutoUpd = $script:Cfg.AutoUpd } | ConvertTo-Json | Set-Content -LiteralPath $ConfigPath -Encoding UTF8
+       Theme = $script:Cfg.Theme; Notify = $script:Cfg.Notify; ClipWatch = $script:Cfg.ClipWatch; GhRepo = $script:Cfg.GhRepo; AutoUpd = $script:Cfg.AutoUpd
+       ToolsUpd = $script:Cfg.ToolsUpd; DenoUpd = $script:Cfg.DenoUpd; LastSeen = $script:Cfg.LastSeen } | ConvertTo-Json | Set-Content -LiteralPath $ConfigPath -Encoding UTF8
 }
 function Update-FolderUi {
     $ui.FolderText.Text = $script:Out
@@ -2135,7 +2209,7 @@ function New-QItem($url, $mode, $q, $br, $pl, $subs, $items, $cs, $ce, $title) {
     $site = Get-Site $url
     $k = switch ($mode) { 'video' { 'Vídeo' } 'mp3' { 'MP3' } default { 'M4A' } }
     if ($site -eq 'Spotify') { $k = "Spotify • MP3 $($br)k" }
-    elseif ($mode -eq 'video' -and $q -and $site -notin @('Instagram', 'Twitter')) { $k += " • $($q)p" }
+    elseif ($mode -eq 'video' -and $q -and $site -notin @('Instagram', 'Twitter', 'TikTok', 'Facebook')) { $k += " • $($q)p" }
     elseif ($mode -eq 'mp3') { $k += " • $br kbps" }
     if ($items) { $k += ' • vídeos escolhidos' } elseif ($pl) { $k += ' • playlist' }
     if ($cs -or $ce) { $k += " • ✂ $(if ($cs) { $cs } else { '0:00' })–$(if ($ce) { $ce } else { 'fim' })" }
@@ -2257,7 +2331,7 @@ function Update-PvSize {
     if (-not $pv -or -not $pv.Ok -or $pv.IsList) { return }
     $key = 'audio'
     if ($ui.OptVideo.IsChecked) {
-        $key = if ($script:site -in @('Instagram', 'Twitter')) { '0' } else { @('0', '1080', '720', '480', '360')[[Math]::Max(0, $ui.QualityBox.SelectedIndex)] }
+        $key = if ($script:site -in @('Instagram', 'Twitter', 'TikTok', 'Facebook')) { '0' } else { @('0', '1080', '720', '480', '360')[[Math]::Max(0, $ui.QualityBox.SelectedIndex)] }
     }
     $txt = Format-Size ([double]$pv.Sizes[$key])
     if ($txt -and $ui.ClipChk.IsChecked) { $txt += ' (o vídeo inteiro; o trecho fica menor)' }
@@ -2488,6 +2562,17 @@ function Handle-Msg($m) {
         }
         'tools' {
             $script:toolsReady = $true
+            if ($m.Ok) {
+                $script:Cfg.ToolsUpd = (Get-Date).ToString('o')
+                if ($m.Deno) { $script:Cfg.DenoUpd = $script:Cfg.ToolsUpd }
+                try { Save-Config } catch {}
+            }
+            if ($m.Quiet) {
+                Write-LogFile $(if ($m.Ok) { 'Ferramentas atualizadas (verificação semanal).' } else { "Falha ao atualizar as ferramentas: $($m.Msg)" })
+                if (-not $script:dlRunning) { $ui.StatusText.Text = 'Pronto.'; $ui.Progress.IsIndeterminate = $false }
+                Pump-Queue
+                return
+            }
             Set-Busy $false
             $ui.Progress.IsIndeterminate = $false
             $ui.Progress.Value = 0
@@ -2508,6 +2593,7 @@ function Handle-Msg($m) {
         }
         'done' {
             $script:dlRunning = $false
+            if ($sync.ToolsUpdated) { $sync.ToolsUpdated = $false; $script:Cfg.ToolsUpd = (Get-Date).ToString('o'); try { Save-Config } catch {} }
             Set-Busy $false
             $ui.Progress.IsIndeterminate = $false
             if ($m.Q) { Finish-QueueItem $m; return }
@@ -2629,10 +2715,10 @@ $timer.Add_Tick({
 
 # ---------- Interações ----------
 function Update-FormatUi {
-    $social = $script:site -in @('Instagram', 'Twitter')
+    $social = $script:site -in @('Instagram', 'Twitter', 'TikTok', 'Facebook')
     $ui.QualityPanel.Visibility = if ($ui.OptVideo.IsChecked -and -not $social) { 'Visible' } else { 'Collapsed' }
     $ui.BitratePanel.Visibility = if ($ui.OptMp3.IsChecked) { 'Visible' } else { 'Collapsed' }
-    $ui.SubsChk.Visibility = if ($ui.OptVideo.IsChecked -and $script:site -in @('YouTube', 'Outro', 'Multi')) { 'Visible' } else { 'Collapsed' }
+    $ui.SubsChk.Visibility = if ($ui.OptVideo.IsChecked -and $script:site -in @('YouTube', 'Vimeo', 'Outro', 'Multi')) { 'Visible' } else { 'Collapsed' }
     Update-PvSize
 }
 $script:multi = $null
@@ -2670,15 +2756,21 @@ function Update-UrlUi {
         'YouTube'   { '▶  YouTube detectado' }
         'Instagram' { '📷  Instagram detectado: baixa na melhor qualidade disponível' }
         'Twitter'   { '🐦  Twitter/X detectado: baixa na melhor qualidade disponível' }
+        'TikTok'    { '🎶  TikTok detectado: baixa na melhor qualidade disponível' }
+        'Facebook'  { '📘  Facebook detectado: baixa na melhor qualidade disponível (vídeos privados pedem login no navegador)' }
+        'SoundCloud' { if ($u -match '/sets/') { '☁  Playlist do SoundCloud detectada: as músicas vêm com capa e nome do artista' } else { '☁  SoundCloud detectado: a música vem com capa e nome do artista' } }
+        'Twitch'    { '🎮  Twitch detectado: vídeos salvos e clipes (para lives, use Cancelar quando quiser parar)' }
+        'Vimeo'     { '🎞  Vimeo detectado' }
         'Spotify'   { if ($script:pasted) { '🎵  Lista do Spotify colada: as músicas vêm em MP3 (o áudio é buscado no YouTube)' } else { "🎵  Spotify detectado: as músicas vêm em MP3 (o áudio é buscado no YouTube).`nPlaylist com mais de 100 músicas? No app do Spotify, clique numa música, aperte Ctrl+A e Ctrl+C, e cole aqui." } }
         'Outro'     { if ($u -match '^https?://') { '🌐  Outro site: vamos tentar mesmo assim' } else { '' } }
         'Multi'     { "🔗  $(@($script:multi).Count) links: cada um entra na fila com o formato escolhido abaixo" }
         default     { '' }
     }
     $isSp = $script:site -eq 'Spotify'
-    $ui.OptVideo.IsEnabled = -not $isSp
+    $isSc = $script:site -eq 'SoundCloud'
+    $ui.OptVideo.IsEnabled = -not ($isSp -or $isSc)
     $ui.OptM4a.IsEnabled = -not $isSp
-    if ($isSp) { $ui.OptMp3.IsChecked = $true }
+    if ($isSp -or ($isSc -and $ui.OptVideo.IsChecked)) { $ui.OptMp3.IsChecked = $true }
     $ui.PlaylistChk.Visibility = if ($script:site -eq 'YouTube' -and $u -match '[?&]list=') { 'Visible' } else { 'Collapsed' }
     if ($u -match 'youtube\.com/playlist\?') { $ui.PlaylistChk.IsChecked = $true }
     $ui.ClipPanel.Visibility = if ($script:site -and $script:site -notin @('Spotify', 'Multi')) { 'Visible' } else { 'Collapsed' }
@@ -3014,7 +3106,7 @@ $ui.UpdateToolsBtn.Add_Click({
     Set-Busy $true
     $ui.ToolsStatus.Text = '● Atualizando ferramentas...'
     $ui.ToolsStatus.Foreground = '#8E88AD'
-    Start-Bg $JobTools @{} 'dl'
+    Start-Bg $JobTools @{ Deno = $true } 'dl'
 })
 
 $script:watchId = $null
@@ -3098,7 +3190,71 @@ $win.Add_Closing({
     if ($p) { try { Start-Process taskkill.exe -ArgumentList "/PID $($p.Id) /T /F" -WindowStyle Hidden } catch {} }
     $timer.Stop()
     try { $ghTimer.Stop() } catch {}
+    try { $toolsTimer.Stop() } catch {}
 })
+
+# ---------- Novidades ----------
+function Show-Novidades([string]$since) {
+    $sv = $null
+    if ($since) { try { $sv = [version]$since } catch {} }
+    $vers = @($Novidades.Keys | Where-Object { -not $sv -or [version]$_ -gt $sv } | Select-Object -First 4)
+    if (-not $vers) { $vers = @($Novidades.Keys | Select-Object -First 1) }
+    $c = if ($script:isDark) { @{ bg = '#14121C'; card = '#1F1B2C'; ink = '#ECEAF6'; sub = '#A9A4C0' } }
+         else { @{ bg = '#F4F5FA'; card = '#FFFFFF'; ink = '#1B1730'; sub = '#6B6880' } }
+    [xml]$nx = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Novidades do Harry Downloads" Width="560" SizeToContent="Height" MaxHeight="640" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+        Background="$($c.bg)" FontFamily="Segoe UI" FontSize="14" Foreground="$($c.ink)">
+  <StackPanel Margin="22">
+    <TextBlock Text="✨  Novidades" FontSize="22" FontWeight="Bold"/>
+    <TextBlock Text="O Harry Downloads foi atualizado para a versão $AppVersion." Foreground="$($c.sub)" Margin="0,4,0,14"/>
+    <Border Background="$($c.card)" CornerRadius="12" Padding="16,12">
+      <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="400">
+        <StackPanel x:Name="NwList"/>
+      </ScrollViewer>
+    </Border>
+    <Button x:Name="NwOk" Content="Entendi" HorizontalAlignment="Right" Margin="0,16,0,0" Padding="26,9" Background="#6C4DF6" Foreground="White" BorderThickness="0" FontWeight="SemiBold" IsDefault="True"/>
+  </StackPanel>
+</Window>
+"@
+    $dlg = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $nx))
+    $dlg.Owner = $win
+    $list = $dlg.FindName('NwList')
+    $first = $true
+    foreach ($v in $vers) {
+        $h = New-Object System.Windows.Controls.TextBlock
+        $h.Text = "Versão $v"
+        $h.FontWeight = 'Bold'
+        $h.FontSize = 15
+        $h.Margin = if ($first) { '0,0,0,6' } else { '0,14,0,6' }
+        [void]$list.Children.Add($h)
+        foreach ($line in $Novidades[$v]) {
+            $t = New-Object System.Windows.Controls.TextBlock
+            $t.Text = "•  $line"
+            $t.TextWrapping = 'Wrap'
+            $t.Margin = '0,2,0,2'
+            [void]$list.Children.Add($t)
+        }
+        $first = $false
+    }
+    $dlg.FindName('NwOk').Add_Click({ $dlg.DialogResult = $true }.GetNewClosure())
+    [void]$dlg.ShowDialog()
+}
+$ui.NewsBtn.Add_Click({ try { Show-Novidades '' } catch {} })
+
+# Verificação semanal do motor de download (com o programa aberto)
+$toolsTimer = New-Object System.Windows.Threading.DispatcherTimer
+$toolsTimer.Interval = [TimeSpan]::FromHours(1)
+$toolsTimer.Add_Tick({
+    if ($script:dlRunning -or -not $script:toolsReady) { return }
+    $last = [datetime]::MinValue
+    try { if ($script:Cfg.ToolsUpd) { $last = [datetime]::Parse($script:Cfg.ToolsUpd) } } catch {}
+    if (((Get-Date) - $last).TotalDays -lt 7) { return }
+    $script:toolsReady = $false
+    Write-LogFile 'Atualizando as ferramentas (verificação semanal)...'
+    Start-Bg $JobTools @{ Quiet = $true; Deno = $true } 'bg'
+})
+$toolsTimer.Start()
 
 # ---------- Início ----------
 $ui.UpdateText.Text = "Versão instalada: $AppVersion.`nQuando receber uma versão nova, é só baixar o arquivo HarryDownloads.zip para a pasta Downloads (ou Área de Trabalho) e abrir o programa: ele encontra a atualização e se atualiza sozinho, sem reinstalar."
@@ -3109,8 +3265,17 @@ $win.Add_ContentRendered({
     try { Ensure-Tutorials } catch {}
     try { Load-Tutorials } catch {}
     try { [void](Offer-Update) } catch {}
+    try {
+        if ($script:Cfg.LastSeen -ne $AppVersion) {
+            $show = $script:hadConfig -and ((-not $script:Cfg.LastSeen) -or ([version]$script:Cfg.LastSeen -lt [version]$AppVersion))
+            $prev = $script:Cfg.LastSeen
+            $script:Cfg.LastSeen = $AppVersion
+            Save-Config
+            if ($show) { Show-Novidades $(if ($prev) { $prev } else { '1.5.7' }) }
+        }
+    } catch {}
 })
-$ui.AboutText.Text = "Harry Downloads $AppVersion`nBaixa vídeos e músicas do YouTube, Instagram, Twitter/X e Spotify, e filmes livres do Internet Archive e da Blender.`nThis product uses the TMDB API but is not endorsed or certified by TMDB. Disponibilidade em streaming: JustWatch.`nUse apenas para conteúdo que você tem o direito de baixar."
+$ui.AboutText.Text = "Harry Downloads $AppVersion`nBaixa vídeos e músicas do YouTube, Instagram, TikTok, Twitter/X, Facebook, SoundCloud, Twitch, Vimeo e Spotify, e filmes livres do Internet Archive e da Blender.`nThis product uses the TMDB API but is not endorsed or certified by TMDB. Disponibilidade em streaming: JustWatch.`nUse apenas para conteúdo que você tem o direito de baixar."
 Update-FolderUi
 Apply-Theme
 $win.Add_SourceInitialized({ Set-TitleBarDark $script:isDark })
@@ -3123,7 +3288,9 @@ Update-UrlUi
 Set-Busy $true
 $ui.Progress.IsIndeterminate = $true
 $ui.StatusText.Text = 'Preparando as ferramentas (na primeira vez pode levar alguns minutos)...'
-Start-Bg $JobTools @{} 'dl'
+$denoLast = [datetime]::MinValue
+try { if ($script:Cfg.DenoUpd) { $denoLast = [datetime]::Parse($script:Cfg.DenoUpd) } } catch {}
+Start-Bg $JobTools @{ Deno = (((Get-Date) - $denoLast).TotalDays -ge 7) } 'dl'
 $timer.Start()
 $ui.UrlBox.Focus() | Out-Null
 [void]$win.ShowDialog()

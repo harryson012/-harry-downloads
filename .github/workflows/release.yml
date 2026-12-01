@@ -14,12 +14,47 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Conferir o script (sintaxe do PowerShell e do XAML)
+        shell: pwsh
+        run: |
+          $f = Join-Path $PWD 'HarryDownloads.ps1'
+          $tok = $null; $err = $null
+          $ast = [System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$tok, [ref]$err)
+          $bad = 0
+          foreach ($e in $err) { Write-Host "ERRO linha $($e.Extent.StartLineNumber): $($e.Message)"; $bad++ }
+          $hs = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $n.StringConstantType -eq 'SingleQuotedHereString' }, $true)
+          foreach ($h in $hs) {
+            $line = $h.Extent.StartLineNumber
+            $v = $h.Value
+            if ($v.TrimStart().StartsWith('<')) {
+              try { [void][xml]$v } catch { Write-Host "ERRO XAML (linha $line): $($_.Exception.Message)"; $bad++ }
+            } else {
+              $e2 = $null
+              [void][System.Management.Automation.Language.Parser]::ParseInput($v, [ref]$null, [ref]$e2)
+              foreach ($e in $e2) { Write-Host "ERRO no bloco da linha $line (+$($e.Extent.StartLineNumber)): $($e.Message)"; $bad++ }
+            }
+          }
+          Write-Host "Blocos conferidos: $($hs.Count)"
+          if ($bad) { exit 1 }
+
       - name: Ler versao do programa
         id: ver
         run: |
           v=$(grep -m1 -oP "^\\\$AppVersion = '\K[0-9.]+" HarryDownloads.ps1)
           echo "versao=$v" >> "$GITHUB_OUTPUT"
           if gh release view "v$v" >/dev/null 2>&1; then echo "existe=1" >> "$GITHUB_OUTPUT"; else echo "existe=0" >> "$GITHUB_OUTPUT"; fi
+          python3 - "$v" > notas.md <<'PY'
+          import re, sys
+          v = sys.argv[1]
+          s = open('HarryDownloads.ps1', encoding='utf-8-sig').read()
+          m = re.search(r"'" + re.escape(v) + r"'\s*=\s*@\((.*?)\n\s*\)", s, re.S)
+          print('## Novidades da versão ' + v + '\n')
+          if m:
+              for item in re.findall(r"'((?:[^']|'')*)'", m.group(1)):
+                  print('- ' + item.replace("''", "'"))
+          print("\nO programa instalado se atualiza sozinho. Para instalar do zero, baixe **HarryDownloads.zip**, extraia e execute **Instalar Harry Downloads.bat**.")
+          PY
+          cat notas.md
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -29,6 +64,6 @@ jobs:
           zip -q -r HarryDownloads.zip HarryDownloads.ps1 "Instalar Harry Downloads.bat" "Diagnosticar Harry Downloads.bat" HarryDownloads-icone.ico tutoriais
           gh release create "v${{ steps.ver.outputs.versao }}" HarryDownloads.zip \
             --title "Harry Downloads ${{ steps.ver.outputs.versao }}" \
-            --notes "Versao ${{ steps.ver.outputs.versao }}. O programa instalado se atualiza sozinho; para instalar do zero, baixe HarryDownloads.zip, extraia e execute 'Instalar Harry Downloads.bat'."
+            --notes-file notas.md
         env:
           GH_TOKEN: ${{ github.token }}
