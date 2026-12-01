@@ -10,9 +10,12 @@
 param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest)
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.7.4'
+$AppVersion = '1.7.5'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.7.5' = @(
+        'Sempre que você fecha a janela, aparece um aviso de que o Harry Downloads continua aberto, minimizado ao lado do relógio.'
+    )
     '1.7.4' = @(
         'Instalador e atalho do programa agora vêm prontos e identificados (nome, versão e autor), o que reduz alarmes falsos de antivírus.'
     )
@@ -3690,11 +3693,13 @@ function Hide-ToTray {
     Ensure-Tray
     try { $script:trayClip = "$([Windows.Clipboard]::GetText())".Trim() } catch { $script:trayClip = '' }
     $win.Hide()
-    if (-not $script:Cfg.TrayTip) {
-        $script:Cfg.TrayTip = $true
-        try { Save-Config } catch {}
-        try { $script:trayIcon.ShowBalloonTip(8000, 'O Harry Downloads continua aqui', 'Copie um link e eu ofereço o download. Para sair de vez, clique com o botão direito neste ícone e escolha Sair.', [System.Windows.Forms.ToolTipIcon]::Info) } catch {}
-    }
+    # Sempre avisa que o programa continua aberto, minimizado ao lado do relógio
+    $script:trayOffer = $null
+    $txt = 'Ele continua aberto, minimizado aqui ao lado do relógio.'
+    $n = $script:running.Count + @($script:queue | Where-Object { $_.State -eq 'pending' }).Count
+    if ($n -gt 0) { $txt += " Os downloads continuam ($n na fila)." }
+    $txt += "`nClique no ícone para abrir. Para sair de vez: botão direito no ícone > Sair."
+    try { $script:trayIcon.ShowBalloonTip(6000, 'O Harry Downloads ainda está aberto', $txt, [System.Windows.Forms.ToolTipIcon]::Info) } catch {}
 }
 $script:trayClip = ''
 $script:trayOffer = $null
@@ -4206,7 +4211,7 @@ if ($SelfTest) {
             $ui.HPlayerCard.Visibility = 'Visible'; $ui.HVideoBox.Visibility = 'Visible'
             $ui.HPCloseBtn.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent)))
         }
-        Self-Step 'relógio' { Ensure-Tray; $win.Hide(); Show-Main }
+        Self-Step 'relógio' { Ensure-Tray; Hide-ToTray; if ($win.IsVisible) { throw 'a janela não foi escondida' }; Show-Main }
         Self-Step 'baixar pelo relógio' {
             Quick-Download 'https://vimeo.com/76979871' 'video'
             $q = @($script:queue | Where-Object { $_.Url -eq 'https://vimeo.com/76979871' })
