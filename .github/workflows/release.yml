@@ -27,6 +27,25 @@ jobs:
           $log = Join-Path $env:LOCALAPPDATA 'HarryDownloads\logs\harry.log'
           if (Test-Path $log) { Write-Host '--- harry.log ---'; Get-Content $log -Tail 40 }
           if ($bad) { exit 1 }
+      - name: Guardar as fotos da tela (ramo capturas)
+        if: always()
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $d = Join-Path $env:TEMP 'harry-capturas'
+          if (-not (Test-Path $d)) { Write-Host 'Sem fotos.'; exit 0 }
+          $w = Join-Path $env:RUNNER_TEMP 'capturas'
+          New-Item -ItemType Directory -Force -Path $w | Out-Null
+          Copy-Item "$d\*.png" $w
+          "Commit $env:GITHUB_SHA ($env:GITHUB_REF_NAME) em $(Get-Date -Format o)" | Set-Content (Join-Path $w 'LEIA.txt')
+          git -C $w init -q
+          git -C $w config user.name 'github-actions'
+          git -C $w config user.email 'actions@github.com'
+          git -C $w add -A
+          git -C $w commit -q -m "Fotos da tela - $env:GITHUB_SHA"
+          git -C $w push -q -f "https://x-access-token:$($env:GH_TOKEN)@github.com/$($env:GITHUB_REPOSITORY).git" HEAD:capturas
+          Write-Host "Fotos publicadas: $((Get-ChildItem $w -Filter *.png).Count)"
 
   teste-download:
     runs-on: windows-latest
