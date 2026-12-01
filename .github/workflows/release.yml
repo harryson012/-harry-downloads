@@ -26,6 +26,7 @@ jobs:
           foreach ($h in $hs) {
             $line = $h.Extent.StartLineNumber
             $v = $h.Value
+            if ($v -match '(?m)^\s*using System' -or $v -match 'public (static )?class ') { continue }  # codigo C#
             if ($v.TrimStart().StartsWith('<')) {
               try { [void][xml]$v } catch { Write-Host "ERRO XAML (linha $line): $($_.Exception.Message)"; $bad++ }
             } else {
