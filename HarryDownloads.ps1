@@ -7,12 +7,20 @@
     Instalar:  powershell -ExecutionPolicy Bypass -File HarryDownloads.ps1 -Install
     Ou simplesmente dê dois cliques em "Instalar Harry Downloads.bat".
 #>
-param([switch]$Install, [switch]$Diagnose)
+param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest)
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.6.2'
+$AppVersion = '1.7.0'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.7.0' = @(
+        'Downloads ao mesmo tempo: a fila baixa até 3 itens de uma vez (escolha em Configurações).',
+        'Canais seguidos: siga canais e playlists, e o programa baixa sozinho os vídeos novos.',
+        'Histórico com busca, filtros e um player para ouvir e assistir sem sair do programa.',
+        'Aviso quando você tenta baixar algo que já está na pasta, e pasta organizada em Vídeos e Músicas, por site.',
+        'Ícone perto do relógio: ao fechar a janela, o programa continua lá e oferece baixar os links que você copiar.',
+        'Opção de abrir junto com o Windows, escolha da cor do programa e backup do histórico e das configurações.'
+    )
     '1.6.2' = @(
         'Configurações mais simples: as ferramentas se atualizam sozinhas e as chaves de legendas e de Onde assistir já vêm prontas, então esses campos saíram da tela.',
         'O nome Harry Downloads aparece inteiro no menu da esquerda.'
@@ -48,12 +56,13 @@ using System.Windows.Forms;
 
 static class HarryLauncher {
     [STAThread]
-    static void Main() {
+    static void Main(string[] args) {
         try {
             string dir = AppDomain.CurrentDomain.BaseDirectory;
             string script = Path.Combine(dir, "HarryDownloads.ps1");
             string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
-            ProcessStartInfo psi = new ProcessStartInfo(ps, "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File \"" + script + "\"");
+            string extra = args.Length > 0 ? " " + string.Join(" ", args) : "";
+            ProcessStartInfo psi = new ProcessStartInfo(ps, "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File \"" + script + "\"" + extra);
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             psi.WorkingDirectory = dir;
@@ -147,7 +156,7 @@ $ProgressPreference = 'SilentlyContinue'
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
 $UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36'
 
-function Send($m) { $sync.Queue.Enqueue($m) }
+function Send($m) { if ($sync.JobId) { $m.J = $sync.JobId }; $sync.Queue.Enqueue($m) }
 function Log([string]$t) { Send @{ T = 'log'; V = $t } }
 # Progresso: -1 = barra animada (sem porcentagem), -2 = manter
 function Status([string]$s, [double]$p = -2) { Send @{ T = 'prog'; S = $s; V = $p } }
@@ -656,6 +665,7 @@ function Done($h) {
     }
     $h.Files = $files
     $h.SpTitle = $sync.SpTitle
+    $h.ToolsUpd = [bool]$sync.ToolsUpdated
     $sync.PrintFile = $null
     Send $h
 }
@@ -669,7 +679,8 @@ try {
     $social = $site -in @('Instagram', 'Twitter', 'TikTok', 'Facebook')
     $ok = $false
     if ($site -eq 'Spotify') {
-        $ok = Invoke-Spotify -Url $Url -Out (Join-Path $Out 'Spotify') -Bitrate $Bitrate
+        $spOut = if ($Organized) { $Out } else { Join-Path $Out 'Spotify' }
+        $ok = Invoke-Spotify -Url $Url -Out $spOut -Bitrate $Bitrate
     } else {
         if ($Mode -eq 'mp3' -and -not $sync.HasFF) { throw 'O FFmpeg não está disponível, então não dá para gerar MP3. Escolha M4A, ou feche e abra o programa de novo (com internet) para ele baixar o FFmpeg.' }
         if (($ClipStart -or $ClipEnd) -and -not $sync.HasFF) { throw 'Para baixar só um trecho é preciso do FFmpeg. Feche e abra o programa de novo (com internet) para ele baixar o FFmpeg.' }
@@ -690,7 +701,7 @@ try {
         }
         if ($social) {
             $pl = @('--yes-playlist')
-            $tpl = Join-Path $Out "$site\%(uploader_id,uploader,channel)s - %(id)s%(playlist_index& - {}|)s.%(ext)s"
+            $tpl = if ($Organized) { Join-Path $Out '%(uploader_id,uploader,channel)s - %(id)s%(playlist_index& - {}|)s.%(ext)s' } else { Join-Path $Out "$site\%(uploader_id,uploader,channel)s - %(id)s%(playlist_index& - {}|)s.%(ext)s" }
         } elseif ($Playlist -or $Items -or ($site -eq 'SoundCloud' -and $Url -match '/sets/')) {
             $pl = @('--yes-playlist')
             $tpl = Join-Path $Out '%(playlist_title)s\%(playlist_index)03d - %(title)s.%(ext)s'
@@ -699,6 +710,11 @@ try {
             $tpl = Join-Path $Out '%(title)s.%(ext)s'
         }
         if ($Items) { $pl += @('--playlist-items', $Items) }
+        if ($Archive) {
+            # Vídeo novo de um canal seguido: registra o vídeo para não baixar de novo
+            $pl = @('--no-playlist', '--download-archive', $Archive)
+            $tpl = Join-Path $Out '%(title)s.%(ext)s'
+        }
         if ($ClipStart -or $ClipEnd) {
             $cs = if ($ClipStart) { $ClipStart } else { '0' }
             $ce = if ($ClipEnd) { $ClipEnd } else { 'inf' }
@@ -714,7 +730,12 @@ try {
             Status 'Atualizando o motor de download...' -1
             $before = (Get-Item -LiteralPath (Join-Path $Tools 'yt-dlp.exe')).LastWriteTimeUtc
             $pf = $sync.PrintFile; $sync.PrintFile = $null
-            try { Run-YtDlp @('-U') | Out-Null } catch {}
+            $mx = $null
+            try { $mx = New-Object System.Threading.Mutex($false, 'HarryDownloads.YtDlpUpdate'); [void]$mx.WaitOne(300000) } catch {}
+            try {
+                if ((Get-Item -LiteralPath (Join-Path $Tools 'yt-dlp.exe')).LastWriteTimeUtc -eq $before) { Run-YtDlp @('-U') | Out-Null }
+            } catch {}
+            try { if ($mx) { $mx.ReleaseMutex(); $mx.Dispose() } } catch {}
             $sync.PrintFile = $pf
             if ((Get-Item -LiteralPath (Join-Path $Tools 'yt-dlp.exe')).LastWriteTimeUtc -ne $before) {
                 $sync.ToolsUpdated = $true
@@ -744,6 +765,60 @@ try {
     }
 } catch {
     Done @{ Ok = $false; Msg = $_.Exception.Message }
+}
+'@
+
+$JobChannels = @'
+# Lista os vídeos mais recentes de canais/playlists e separa os que ainda não foram baixados
+function Get-ArchKey($e, $j) {
+    $k = "$($e.ie_key)"
+    if (-not $k) { $k = "$($j.extractor_key)" }
+    return ($k.ToLowerInvariant() + ' ' + "$($e.id)")
+}
+function Get-EntryUrl($e) {
+    $u = "$($e.url)"
+    if ($u -notmatch '^https?://') { $u = "$($e.webpage_url)" }
+    if ($u -notmatch '^https?://' -and "$($e.ie_key)" -eq 'Youtube' -and $e.id) { $u = "https://www.youtube.com/watch?v=$($e.id)" }
+    return $u
+}
+try {
+    Ensure-Tools
+    $res = @()
+    foreach ($ch in @($List)) {
+        if ($sync.Cancel) { break }
+        $r = @{ Url = $ch.Url; Ok = $false; New = @(); Name = ''; Count = 0; Msg = '' }
+        try {
+            $n = if ($Op -eq 'add') { '30' } else { '15' }
+            $j = Get-YtJson @('--playlist-end', $n, $ch.Url)
+            $ents = @(@($j.entries) | Where-Object { $_ -and $_.id })
+            if ("$($j._type)" -ne 'playlist' -or $ents.Count -eq 0) { throw 'Esse link não é de um canal ou de uma playlist (ou não tem vídeos públicos).' }
+            $r.Name = if ($j.channel) { "$($j.channel)" } elseif ($j.uploader) { "$($j.uploader)" } elseif ($j.title) { "$($j.title)" } else { 'Canal' }
+            $r.Name = ($r.Name -replace '\s+-\s+(Videos|Vídeos|Shorts|Lives?)$', '').Trim()
+            $have = @{}
+            if (Test-Path -LiteralPath $ch.Archive) { foreach ($l in [IO.File]::ReadAllLines($ch.Archive)) { if ($l.Trim()) { $have[$l.Trim().ToLowerInvariant()] = $true } } }
+            if ($Op -eq 'add') {
+                # Ao seguir, marca os vídeos que já existem: só os próximos serão baixados
+                $lines = @($ents | ForEach-Object { Get-ArchKey $_ $j })
+                New-Item -ItemType Directory -Force -Path (Split-Path -Parent $ch.Archive) | Out-Null
+                [IO.File]::AppendAllLines($ch.Archive, [string[]]$lines)
+                $r.Count = $ents.Count
+            } else {
+                $new = @()
+                foreach ($e in $ents) {
+                    if ($have.ContainsKey((Get-ArchKey $e $j))) { continue }
+                    $u = Get-EntryUrl $e
+                    if ($u) { $new += @{ Url = $u; Title = $(if ($e.title) { "$($e.title)" } else { $u }) } }
+                }
+                [array]::Reverse($new)
+                $r.New = $new
+            }
+            $r.Ok = $true
+        } catch { $r.Msg = $_.Exception.Message }
+        $res += $r
+    }
+    Send @{ T = 'chan'; Op = $Op; Results = $res }
+} catch {
+    Send @{ T = 'chan'; Op = $Op; Results = @(); Error = $_.Exception.Message }
 }
 '@
 
@@ -1078,13 +1153,29 @@ trap {
         [IO.File]::AppendAllText((Join-Path $AppDir 'erro-ao-abrir.txt'), ('[{0:dd/MM/yyyy HH:mm:ss}] versão {1}' -f (Get-Date), $AppVersion) + "`r`n" + $msg + "`r`n" + $err.ScriptStackTrace + "`r`n`r`n", [Text.Encoding]::UTF8)
     } catch {}
     if ($Diagnose) { Write-Host $msg -ForegroundColor Red }
-    if (-not $script:errShown) {
+    if (-not $script:errShown -and -not $SelfTest) {
         $script:errShown = $true
         try { Add-Type -AssemblyName PresentationFramework; [void][System.Windows.MessageBox]::Show($msg + "`r`n`r`n(Esse erro foi salvo em erro-ao-abrir.txt na pasta do programa.)", 'Harry Downloads') } catch {}
     }
     continue
 }
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms, System.Drawing
+
+# Só um Harry Downloads aberto por vez: se já houver um, ele aparece e este fecha
+$script:instMutex = $null
+if (-not $SelfTest -and -not $Diagnose) {
+    $script:instMutex = New-Object System.Threading.Mutex($false, 'HarryDownloads.Instancia')
+    $got = $false
+    try { $got = $script:instMutex.WaitOne(0) } catch { $got = $true }
+    if (-not $got) {
+        if (-not $Tray) { try { $ev = [System.Threading.EventWaitHandle]::OpenExisting('HarryDownloads.Mostrar'); [void]$ev.Set() } catch {} }
+        # Pode ser a versão antiga fechando depois de uma atualização: espera um pouco
+        try { $got = $script:instMutex.WaitOne(6000) } catch { $got = $true }
+        if (-not $got) { exit }
+    }
+}
+$script:showEvent = $null
+try { $script:showEvent = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::AutoReset, 'HarryDownloads.Mostrar') } catch {}
 try {
     Add-Type -TypeDefinition @"
 using System.ComponentModel;
@@ -1101,6 +1192,8 @@ public class HarryItem : INotifyPropertyChanged {
     public string ClipEnd { get; set; }
     public string Kind { get; set; }
     public string State { get; set; }
+    public string Archive { get; set; }
+    public string Folder { get; set; }
     public string Title { get { return _title; } set { _title = value; N("Title"); } }
     public string Status { get { return _status; } set { _status = value; N("Status"); } }
     public double Percent { get { return _pct; } set { _pct = value; N("Percent"); } }
@@ -1148,6 +1241,9 @@ try {
     <SolidColorBrush x:Key="SecFgBrush" Color="#4B33C9"/>
     <SolidColorBrush x:Key="SelBrush" Color="#F3F0FF"/>
     <SolidColorBrush x:Key="TrackBrush" Color="#ECEAF5"/>
+    <SolidColorBrush x:Key="AccBrush" Color="#6C4DF6"/>
+    <SolidColorBrush x:Key="AccHoverBrush" Color="#B9A9FB"/>
+    <SolidColorBrush x:Key="AccTextBrush" Color="#A08BFF"/>
     <Style TargetType="GridViewColumnHeader">
       <Setter Property="Background" Value="{DynamicResource CardBrush}"/>
       <Setter Property="Foreground" Value="{DynamicResource SubBrush}"/>
@@ -1178,7 +1274,7 @@ try {
     </Style>
     <Style x:Key="PrimaryBtn" TargetType="Button">
       <Setter Property="Foreground" Value="White"/>
-      <Setter Property="Background" Value="#6C4DF6"/>
+      <Setter Property="Background" Value="{DynamicResource AccBrush}"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="Padding" Value="22,10"/>
       <Setter Property="Cursor" Value="Hand"/>
@@ -1215,7 +1311,7 @@ try {
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#2A2346"/></Trigger>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="b" Property="Background" Value="#6C4DF6"/>
+                <Setter TargetName="b" Property="Background" Value="{DynamicResource AccBrush}"/>
                 <Setter Property="Foreground" Value="White"/>
               </Trigger>
             </ControlTemplate.Triggers>
@@ -1234,9 +1330,9 @@ try {
               <ContentPresenter/>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#B9A9FB"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource AccHoverBrush}"/></Trigger>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="b" Property="BorderBrush" Value="#6C4DF6"/>
+                <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource AccBrush}"/>
                 <Setter TargetName="b" Property="Background" Value="{DynamicResource SelBrush}"/>
               </Trigger>
               <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.35"/></Trigger>
@@ -1257,7 +1353,7 @@ try {
               <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#6C4DF6"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource AccBrush}"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -1295,13 +1391,14 @@ try {
       <DockPanel>
         <StackPanel DockPanel.Dock="Top" Margin="26,28,20,26">
           <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left">
-            <TextBlock FontSize="24" FontWeight="Bold" Foreground="White" TextWrapping="NoWrap"><Run Text="Harry"/><Run Text="&#160;Downloads" Foreground="#A08BFF"/></TextBlock>
+            <TextBlock FontSize="24" FontWeight="Bold" Foreground="White" TextWrapping="NoWrap"><Run Text="Harry"/><Run Text="&#160;Downloads" Foreground="{DynamicResource AccTextBrush}"/></TextBlock>
           </Viewbox>
           <TextBlock Text="Vídeos, músicas e filmes livres" Foreground="#8E88AD" FontSize="12" Margin="0,4,0,0"/>
         </StackPanel>
         <TextBlock x:Name="ToolsStatus" DockPanel.Dock="Bottom" Margin="26,0,20,22" Foreground="#8E88AD" FontSize="12" TextWrapping="Wrap" Text="● Preparando ferramentas..."/>
         <StackPanel>
           <RadioButton x:Name="NavDownload" Style="{StaticResource NavBtn}" IsChecked="True" Content="⬇   Baixar vídeos e músicas"/>
+          <RadioButton x:Name="NavChannels" Style="{StaticResource NavBtn}" Content="📡   Canais seguidos"/>
           <RadioButton x:Name="NavMovies" Style="{StaticResource NavBtn}" Content="🎬   Filmes e séries livres"/>
           <RadioButton x:Name="NavWatch" Style="{StaticResource NavBtn}" Content="📺   Onde assistir"/>
           <RadioButton x:Name="NavHistory" Style="{StaticResource NavBtn}" Content="🕘   Histórico"/>
@@ -1331,7 +1428,7 @@ try {
                 <TextBox x:Name="UrlBox" Style="{StaticResource Input}"/>
                 <Button x:Name="PasteBtn" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Content="📋  Colar" Margin="10,0,0,0"/>
               </Grid>
-              <TextBlock x:Name="SiteBadge" Margin="2,8,0,0" Foreground="#6C4DF6" FontWeight="SemiBold" TextWrapping="Wrap"/>
+              <TextBlock x:Name="SiteBadge" Margin="2,8,0,0" Foreground="{DynamicResource AccBrush}" FontWeight="SemiBold" TextWrapping="Wrap"/>
               <Border x:Name="PreviewCard" Visibility="Collapsed" Margin="0,12,0,0" Padding="10" CornerRadius="10" Background="{DynamicResource SelBrush}">
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
@@ -1344,7 +1441,7 @@ try {
                     <TextBlock x:Name="PvSize" Foreground="{DynamicResource SubBrush}" FontSize="12" Margin="0,2,0,0"/>
                     <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                       <Button x:Name="PvPickBtn" Style="{StaticResource SecondaryBtn}" Content="Escolher vídeos..." Visibility="Collapsed"/>
-                      <TextBlock x:Name="PvPickInfo" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="#6C4DF6" FontWeight="SemiBold"/>
+                      <TextBlock x:Name="PvPickInfo" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource AccBrush}" FontWeight="SemiBold"/>
                     </StackPanel>
                   </StackPanel>
                 </Grid>
@@ -1441,7 +1538,7 @@ try {
                         <DataTemplate>
                           <StackPanel Width="210">
                             <TextBlock Text="{Binding Status}" FontSize="12" TextTrimming="CharacterEllipsis"/>
-                            <ProgressBar Value="{Binding Percent}" Height="5" Margin="0,3,0,0" Minimum="0" Maximum="100" Foreground="#6C4DF6" Background="{DynamicResource TrackBrush}" BorderThickness="0"/>
+                            <ProgressBar Value="{Binding Percent}" Height="5" Margin="0,3,0,0" Minimum="0" Maximum="100" Foreground="{DynamicResource AccBrush}" Background="{DynamicResource TrackBrush}" BorderThickness="0"/>
                           </StackPanel>
                         </DataTemplate>
                       </GridViewColumn.CellTemplate>
@@ -1473,10 +1570,24 @@ try {
           <RowDefinition Height="Auto"/>
           <RowDefinition/>
           <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <StackPanel>
           <TextBlock Text="Histórico" Style="{StaticResource H1}"/>
-          <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,18" Text="Tudo o que você já baixou. Dê dois cliques para abrir o arquivo."/>
+          <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,12" Text="Tudo o que você já baixou. Dê dois cliques para abrir o arquivo, ou use Tocar aqui."/>
+          <Grid Margin="0,0,0,12">
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Grid>
+              <TextBox x:Name="HistSearch" Style="{StaticResource Input}"/>
+              <TextBlock x:Name="HistSearchHint" Text="🔎  Procurar pelo nome..." Foreground="{DynamicResource SubBrush}" Margin="14,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+            </Grid>
+            <ComboBox x:Name="HistFilter" Grid.Column="1" Width="190" Margin="10,0,0,0" Padding="8,8" VerticalContentAlignment="Center">
+              <ComboBoxItem Content="Tudo" IsSelected="True"/>
+              <ComboBoxItem Content="🎬  Vídeos"/>
+              <ComboBoxItem Content="🎵  Músicas"/>
+              <ComboBoxItem Content="🎞  Filmes e legendas"/>
+            </ComboBox>
+          </Grid>
         </StackPanel>
         <Border Grid.Row="1" Style="{StaticResource Card}" Padding="6">
           <ListView x:Name="HistList" BorderThickness="0" FontSize="13">
@@ -1490,11 +1601,77 @@ try {
           </ListView>
         </Border>
         <WrapPanel Grid.Row="2" Margin="0,12,0,0">
-          <Button x:Name="HOpenBtn" Style="{StaticResource PrimaryBtn}" Content="▶  Abrir arquivo" Margin="0,0,8,0"/>
+          <Button x:Name="HPlayBtn" Style="{StaticResource PrimaryBtn}" Content="▶  Tocar aqui" Margin="0,0,8,0"/>
+          <Button x:Name="HOpenBtn" Style="{StaticResource SecondaryBtn}" Content="📄  Abrir arquivo" Margin="0,0,8,0"/>
           <Button x:Name="HFolderBtn" Style="{StaticResource SecondaryBtn}" Content="📂  Mostrar na pasta" Margin="0,0,8,0"/>
           <Button x:Name="HAgainBtn" Style="{StaticResource SecondaryBtn}" Content="⬇  Baixar de novo" Margin="0,0,8,0"/>
           <Button x:Name="HRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Remover do histórico" Margin="0,0,8,0"/>
           <Button x:Name="HClearBtn" Style="{StaticResource SecondaryBtn}" Content="Limpar histórico"/>
+        </WrapPanel>
+        <Border x:Name="HPlayerCard" Grid.Row="3" Style="{StaticResource Card}" Margin="0,12,0,0" Padding="14,12" Visibility="Collapsed">
+          <StackPanel>
+            <Border x:Name="HVideoBox" Background="#0F0D1A" CornerRadius="10" Height="230" Margin="0,0,0,10" Visibility="Collapsed">
+              <MediaElement x:Name="HPlayer" LoadedBehavior="Manual" UnloadedBehavior="Stop" Stretch="Uniform"/>
+            </Border>
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+              </Grid.ColumnDefinitions>
+              <Button x:Name="HPPauseBtn" Style="{StaticResource PrimaryBtn}" Content="⏸" Padding="14,8" MinWidth="48"/>
+              <StackPanel Grid.Column="1" Margin="12,0">
+                <TextBlock x:Name="HPTitle" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                <Slider x:Name="HPSlider" Minimum="0" Maximum="1" IsMoveToPointEnabled="True" Margin="0,4,0,0"/>
+              </StackPanel>
+              <TextBlock x:Name="HPTime" Grid.Column="2" VerticalAlignment="Center" Foreground="{DynamicResource SubBrush}" FontSize="12" Margin="0,0,12,0" Text="0:00 / 0:00"/>
+              <Button x:Name="HPCloseBtn" Grid.Column="3" Style="{StaticResource SecondaryBtn}" Content="✖  Fechar"/>
+            </Grid>
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- ===================== Painel: Canais seguidos ===================== -->
+      <Grid x:Name="PanelChannels" Visibility="Collapsed" Margin="30,26,30,16">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition/>
+          <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <StackPanel>
+          <TextBlock Text="Canais seguidos" Style="{StaticResource H1}"/>
+          <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,18" TextWrapping="Wrap" Text="Siga canais e playlists (do YouTube e de outros sites). Enquanto o programa estiver aberto, ele confere a cada 6 horas e baixa sozinho os vídeos novos. Os vídeos que já existiam quando você começou a seguir não são baixados."/>
+        </StackPanel>
+        <Border Grid.Row="1" Style="{StaticResource Card}">
+          <StackPanel>
+            <TextBlock Text="Link do canal ou da playlist" Style="{StaticResource Label}"/>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <TextBox x:Name="ChanUrl" Style="{StaticResource Input}"/>
+              <ComboBox x:Name="ChanMode" Grid.Column="1" Width="190" Margin="10,0,0,0" Padding="8,8" VerticalContentAlignment="Center">
+                <ComboBoxItem Content="🎬  Vídeo (MP4)" IsSelected="True"/>
+                <ComboBoxItem Content="🎵  Só o áudio (MP3)"/>
+              </ComboBox>
+              <Button x:Name="ChanAddBtn" Grid.Column="2" Style="{StaticResource PrimaryBtn}" Content="➕  Seguir" Margin="10,0,0,0"/>
+            </Grid>
+            <TextBlock x:Name="ChanInfo" Style="{StaticResource Sub}" Margin="2,8,0,0" TextWrapping="Wrap" Text="Exemplo: https://www.youtube.com/@nomedocanal"/>
+          </StackPanel>
+        </Border>
+        <Border Grid.Row="2" Style="{StaticResource Card}" Padding="6" Margin="0,14,0,0">
+          <ListView x:Name="ChanList" BorderThickness="0" FontSize="13">
+            <ListView.View>
+              <GridView>
+                <GridViewColumn Header="Canal ou playlist" Width="330" DisplayMemberBinding="{Binding Nome}"/>
+                <GridViewColumn Header="Formato" Width="110" DisplayMemberBinding="{Binding Formato}"/>
+                <GridViewColumn Header="Última verificação" Width="150" DisplayMemberBinding="{Binding Ultima}"/>
+                <GridViewColumn Header="Vídeos novos baixados" Width="150" DisplayMemberBinding="{Binding Baixados}"/>
+              </GridView>
+            </ListView.View>
+          </ListView>
+        </Border>
+        <WrapPanel Grid.Row="3" Margin="0,12,0,0">
+          <Button x:Name="ChanCheckBtn" Style="{StaticResource PrimaryBtn}" Content="🔄  Verificar agora" Margin="0,0,8,0"/>
+          <Button x:Name="ChanOpenBtn" Style="{StaticResource SecondaryBtn}" Content="📂  Abrir pasta" Margin="0,0,8,0"/>
+          <Button x:Name="ChanRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Deixar de seguir"/>
         </WrapPanel>
       </Grid>
 
@@ -1556,7 +1733,7 @@ try {
               <StackPanel>
                 <TextBlock x:Name="DetTitle" Text="Selecione um título" FontSize="18" FontWeight="Bold" TextWrapping="Wrap"/>
                 <TextBlock x:Name="DetInfo" Style="{StaticResource Sub}" FontSize="12" Margin="0,6,0,0"/>
-                <TextBlock x:Name="DetSubs" Foreground="#6C4DF6" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                <TextBlock x:Name="DetSubs" Foreground="{DynamicResource AccBrush}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8,0,0"/>
                 <Button x:Name="DetTorrentBtn" Style="{StaticResource PrimaryBtn}" Content="🧲  Baixar .torrent" Margin="0,14,0,0" IsEnabled="False"/>
                 <Button x:Name="DetSubsBtn" Style="{StaticResource SecondaryBtn}" Content="💬  Baixar legendas" Margin="0,8,0,0" IsEnabled="False"/>
                 <Button x:Name="DetVideoBtn" Style="{StaticResource SecondaryBtn}" Content="⬇  Baixar o vídeo direto" Margin="0,8,0,0" IsEnabled="False"/>
@@ -1648,7 +1825,7 @@ try {
                   <StackPanel Margin="4,8">
                     <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap"/>
                     <TextBlock Text="{Binding Desc}" Foreground="{DynamicResource SubBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                    <TextBlock Text="{Binding Dur}" Foreground="#6C4DF6" FontSize="11" Margin="0,3,0,0"/>
+                    <TextBlock Text="{Binding Dur}" Foreground="{DynamicResource AccBrush}" FontSize="11" Margin="0,3,0,0"/>
                   </StackPanel>
                 </DataTemplate>
               </ListBox.ItemTemplate>
@@ -1693,6 +1870,21 @@ try {
               <TextBlock Text="📁  Pasta de downloads" Style="{StaticResource Label}"/>
               <TextBlock x:Name="SetFolderText" Style="{StaticResource Sub}"/>
               <Button x:Name="SetFolderBtn" Style="{StaticResource SecondaryBtn}" Content="Alterar pasta" HorizontalAlignment="Left" Margin="0,10,0,0"/>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+            <StackPanel>
+              <TextBlock Text="⬇  Downloads" Style="{StaticResource Label}"/>
+              <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                <TextBlock Text="Baixar ao mesmo tempo:" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                <ComboBox x:Name="ParallelBox" Width="200" Padding="8,6">
+                  <ComboBoxItem Content="1 por vez"/>
+                  <ComboBoxItem Content="2 ao mesmo tempo"/>
+                  <ComboBoxItem Content="3 ao mesmo tempo"/>
+                </ComboBox>
+              </StackPanel>
+              <CheckBox x:Name="OrganizeChk" Content="Organizar a pasta sozinho: Vídeos e Músicas, separados por site" Margin="0,12,0,0"/>
+              <CheckBox x:Name="DupChk" Content="Avisar quando eu tentar baixar algo que já está na pasta" Margin="0,8,0,0"/>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource Card}" Margin="0,14,0,0" Visibility="Collapsed">
@@ -1757,6 +1949,19 @@ try {
               </StackPanel>
               <CheckBox x:Name="NotifyChk" Content="Mostrar um aviso do Windows quando um download terminar" Margin="0,12,0,0"/>
               <CheckBox x:Name="ClipWatchChk" Content="Preencher o link sozinho quando eu copiar um link e voltar para o programa" Margin="0,8,0,0"/>
+              <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                <TextBlock Text="Cor do programa:" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                <ComboBox x:Name="AccentBox" Width="200" Padding="8,6">
+                  <ComboBoxItem Content="🟣  Roxo"/>
+                  <ComboBoxItem Content="🔵  Azul"/>
+                  <ComboBoxItem Content="🟢  Verde"/>
+                  <ComboBoxItem Content="🔴  Vermelho"/>
+                  <ComboBoxItem Content="🟠  Laranja"/>
+                  <ComboBoxItem Content="🌸  Rosa"/>
+                </ComboBox>
+              </StackPanel>
+              <CheckBox x:Name="TrayChk" Content="Ao fechar a janela, continuar perto do relógio (e oferecer baixar os links que eu copiar)" Margin="0,14,0,0"/>
+              <CheckBox x:Name="AutostartChk" Content="Abrir o Harry Downloads junto com o Windows (fica perto do relógio)" Margin="0,8,0,0"/>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource Card}" Margin="0,14,0,0">
@@ -1769,6 +1974,16 @@ try {
               <TextBlock x:Name="GhSaved" Margin="0,8,0,0" Foreground="#2E9E5B" FontWeight="SemiBold" TextWrapping="Wrap"/>
               <CheckBox x:Name="AutoUpdChk" Content="Instalar as atualizações sozinho, sem perguntar (só quando nada estiver baixando)" Margin="0,10,0,0"/>
               <TextBlock Style="{StaticResource Sub}" FontSize="12" Margin="0,4,0,0" Text="O programa verifica ao abrir e depois a cada 3 horas, enquanto estiver aberto."/>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+            <StackPanel>
+              <TextBlock Text="💾  Backup" Style="{StaticResource Label}"/>
+              <TextBlock Style="{StaticResource Sub}" Text="Guarde o histórico, os canais seguidos e as suas preferências em um arquivo, para ter uma cópia ou levar para outro computador."/>
+              <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                <Button x:Name="BackupSaveBtn" Style="{StaticResource SecondaryBtn}" Content="💾  Salvar backup..."/>
+                <Button x:Name="BackupLoadBtn" Style="{StaticResource SecondaryBtn}" Content="📥  Restaurar backup..." Margin="8,0,0,0"/>
+              </StackPanel>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource Card}" Margin="0,14,0,0">
@@ -1791,7 +2006,7 @@ try {
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <StackPanel>
             <TextBlock x:Name="StatusText" Text="Pronto." FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-            <ProgressBar x:Name="Progress" Height="8" Margin="0,8,0,0" Minimum="0" Maximum="100" Foreground="#6C4DF6" Background="{DynamicResource TrackBrush}" BorderThickness="0"/>
+            <ProgressBar x:Name="Progress" Height="8" Margin="0,8,0,0" Minimum="0" Maximum="100" Foreground="{DynamicResource AccBrush}" Background="{DynamicResource TrackBrush}" BorderThickness="0"/>
           </StackPanel>
           <Button x:Name="CancelBtn" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Content="✖  Cancelar" Margin="16,0,0,0" IsEnabled="False" VerticalAlignment="Center"/>
         </Grid>
@@ -1845,17 +2060,24 @@ $script:Out = Get-DefaultOut
 $script:Os = @{ ApiKey = 'MyLHkXVWHCq9VXVhYF8XUADYnCXGbiqY'; User = ''; Pass = '' }
 $script:Tmdb = '1485bfd80bb152ed6521227ffee9d682'
 $script:Cfg = @{ Theme = 'auto'; Notify = $true; ClipWatch = $true; GhRepo = 'harryson012/-harry-downloads'; AutoUpd = $true
-                 ToolsUpd = ''; DenoUpd = ''; LastSeen = '' }
+                 ToolsUpd = ''; DenoUpd = ''; LastSeen = ''
+                 Parallel = 2; Organize = $true; DupCheck = $true; Accent = 'roxo'; TrayClose = $true; Autostart = $false; TrayTip = $false }
 $script:hadConfig = Test-Path -LiteralPath $ConfigPath
 try {
     if (Test-Path -LiteralPath $ConfigPath) {
         $cfgFile = Get-Content -LiteralPath $ConfigPath -Raw | ConvertFrom-Json
-        if ($cfgFile.Out) { $script:Out = $cfgFile.Out }
+        if ($cfgFile.Out) {
+            # Pasta de um backup vindo de outro computador: só usa se o disco existir
+            $root = try { [IO.Path]::GetPathRoot("$($cfgFile.Out)") } catch { '' }
+            if ($root -and (Test-Path -LiteralPath $root)) { $script:Out = "$($cfgFile.Out)" }
+        }
         if ($cfgFile.Theme) { $script:Cfg.Theme = "$($cfgFile.Theme)" }
         if ($null -ne $cfgFile.Notify) { $script:Cfg.Notify = [bool]$cfgFile.Notify }
         if ($null -ne $cfgFile.ClipWatch) { $script:Cfg.ClipWatch = [bool]$cfgFile.ClipWatch }
         if ($null -ne $cfgFile.AutoUpd) { $script:Cfg.AutoUpd = [bool]$cfgFile.AutoUpd }
-        foreach ($k in @('ToolsUpd', 'DenoUpd', 'LastSeen')) { if ($cfgFile.$k) { $script:Cfg[$k] = "$($cfgFile.$k)" } }
+        foreach ($k in @('ToolsUpd', 'DenoUpd', 'LastSeen', 'Accent')) { if ($cfgFile.$k) { $script:Cfg[$k] = "$($cfgFile.$k)" } }
+        foreach ($k in @('Organize', 'DupCheck', 'TrayClose', 'Autostart', 'TrayTip')) { if ($null -ne $cfgFile.$k) { $script:Cfg[$k] = [bool]$cfgFile.$k } }
+        if ($cfgFile.Parallel) { $script:Cfg.Parallel = [Math]::Min(3, [Math]::Max(1, [int]$cfgFile.Parallel)) }
         if ($cfgFile.OsUser) { $script:Os.User = "$($cfgFile.OsUser)" }
         if ($cfgFile.OsPass) {
             try {
@@ -1931,7 +2153,7 @@ function Find-Update {
 }
 function Apply-Update($pkg) {
     if (-not $pkg -or -not $pkg.Script) { return }
-    if ($script:dlRunning) {
+    if (Is-Downloading) {
         [void](Show-Msg 'Espere o download atual terminar (ou cancele) antes de atualizar.' 'Warning')
         return
     }
@@ -1951,7 +2173,7 @@ function Apply-Update($pkg) {
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
     [void][System.Diagnostics.Process]::Start($psi)
-    $win.Close()
+    Quit-App
 }
 function Offer-Update([switch]$Manual) {
     $pkg = Find-Update
@@ -2046,7 +2268,9 @@ function Save-Config {
     if ($script:Os.Pass) { $enc = ConvertTo-SecureString $script:Os.Pass -AsPlainText -Force | ConvertFrom-SecureString }
     @{ Out = $script:Out; OsApiKey = $script:Os.ApiKey; OsUser = $script:Os.User; OsPass = $enc; Tmdb = $script:Tmdb
        Theme = $script:Cfg.Theme; Notify = $script:Cfg.Notify; ClipWatch = $script:Cfg.ClipWatch; GhRepo = $script:Cfg.GhRepo; AutoUpd = $script:Cfg.AutoUpd
-       ToolsUpd = $script:Cfg.ToolsUpd; DenoUpd = $script:Cfg.DenoUpd; LastSeen = $script:Cfg.LastSeen } | ConvertTo-Json | Set-Content -LiteralPath $ConfigPath -Encoding UTF8
+       ToolsUpd = $script:Cfg.ToolsUpd; DenoUpd = $script:Cfg.DenoUpd; LastSeen = $script:Cfg.LastSeen
+       Parallel = $script:Cfg.Parallel; Organize = $script:Cfg.Organize; DupCheck = $script:Cfg.DupCheck; Accent = $script:Cfg.Accent
+       TrayClose = $script:Cfg.TrayClose; Autostart = $script:Cfg.Autostart; TrayTip = $script:Cfg.TrayTip } | ConvertTo-Json | Set-Content -LiteralPath $ConfigPath -Encoding UTF8
 }
 function Update-FolderUi {
     $ui.FolderText.Text = $script:Out
@@ -2084,15 +2308,18 @@ function Update-DetButtons {
     $ui.DetVideoBtn.IsEnabled   = $free -and $d -and $d.Video
     $ui.DetSiteBtn.IsEnabled    = [bool]$d
 }
+function Is-Downloading { return ($script:dlRunning -or $script:running.Count -gt 0) }
 function Set-Busy([bool]$b) {
-    $script:busy = $b
-    $ui.DownloadBtn.Content = if ($script:dlRunning) { '➕   Adicionar à fila' } else { '⬇   Baixar agora' }
+    $script:busy = $b -or (Is-Downloading)
+    $b = $script:busy
+    $ui.DownloadBtn.Content = if (Is-Downloading) { '➕   Adicionar à fila' } else { '⬇   Baixar agora' }
     $ui.UpdateToolsBtn.IsEnabled = -not $b
     $ui.CancelBtn.IsEnabled = $b
     Update-DetButtons
 }
 
-function Start-Bg([string]$body, [hashtable]$vars, [string]$kind = 'bg') {
+$script:running = @{}
+function Start-Bg([string]$body, [hashtable]$vars, [string]$kind = 'bg', [int]$jid = 0) {
     $rs = [runspacefactory]::CreateRunspace()
     $rs.ApartmentState = 'STA'
     $rs.Open()
@@ -2104,11 +2331,12 @@ function Start-Bg([string]$body, [hashtable]$vars, [string]$kind = 'bg') {
     $ps.Runspace = $rs
     [void]$ps.AddScript($Common + "`n" + $body)
     $h = $ps.BeginInvoke()
-    [void]$script:jobs.Add(@{ PS = $ps; H = $h; RS = $rs; Kind = $kind })
+    [void]$script:jobs.Add(@{ PS = $ps; H = $h; RS = $rs; Kind = $kind; Jid = $jid })
 }
 
 $script:dlRunning = $false
 function Start-Download([string]$body, [hashtable]$vars) {
+    if ($script:running.Count -gt 0) { [void](Show-Msg 'Espere a fila de downloads terminar (ou cancele) antes de baixar daqui.' 'Warning'); return }
     $script:dlRunning = $true
     $sync.Cancel = $false
     Set-Busy $true
@@ -2118,6 +2346,16 @@ function Start-Download([string]$body, [hashtable]$vars) {
 }
 
 # ---------- Tema (claro/escuro) ----------
+$script:AccHex = '#6C4DF6'
+# Cores de destaque: Acc, Hover, Text (menu) e, para claro/escuro: fundo do botão secundário, texto dele, item selecionado
+$Accents = [ordered]@{
+    roxo     = @{ Acc = '#6C4DF6'; Hover = '#B9A9FB'; Text = '#A08BFF'; Light = @('#ECE9FE', '#4B33C9', '#F3F0FF'); Dark = @('#2D2650', '#CFC4FF', '#2A2346') }
+    azul     = @{ Acc = '#2563EB'; Hover = '#93B4F8'; Text = '#7FA8FF'; Light = @('#E3EDFE', '#1D4ED8', '#EFF5FF'); Dark = @('#1E2A4A', '#BFD3FF', '#1A2440') }
+    verde    = @{ Acc = '#16A34A'; Hover = '#86D9A5'; Text = '#6EE7A0'; Light = @('#DDF5E6', '#15803D', '#EEFAF2'); Dark = @('#183A2A', '#B4F0CB', '#15301F') }
+    vermelho = @{ Acc = '#DC2626'; Hover = '#F2A0A0'; Text = '#FF8A8A'; Light = @('#FDE4E4', '#B91C1C', '#FEF2F2'); Dark = @('#4A1D22', '#FFC4C4', '#3A181C') }
+    laranja  = @{ Acc = '#EA580C'; Hover = '#F7B48C'; Text = '#FFA570'; Light = @('#FDEBDD', '#C2410C', '#FFF6EE'); Dark = @('#4A2A18', '#FFD0B0', '#3A2216') }
+    rosa     = @{ Acc = '#DB2777'; Hover = '#F0A1C6'; Text = '#FF8CC0'; Light = @('#FCE4F0', '#BE185D', '#FDF2F8'); Dark = @('#4A1C33', '#FFC2DE', '#3A1729') }
+}
 $Palettes = @{
     light = @{ BgBrush = '#F4F5FA'; CardBrush = '#FFFFFF'; InkBrush = '#1B1730'; SubBrush = '#6B6880'; LineBrush = '#E8E7F0'; InBrBrush = '#D9D7E6'
                OptBrBrush = '#E3E1EE'; SecBgBrush = '#ECE9FE'; SecFgBrush = '#4B33C9'; SelBrush = '#F3F0FF'; TrackBrush = '#ECEAF5' }
@@ -2139,7 +2377,15 @@ function Apply-Theme {
     elseif ($script:Cfg.Theme -ne 'light') {
         try { $dark = ((Get-ItemPropertyValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'AppsUseLightTheme' -ErrorAction Stop) -eq 0) } catch {}
     }
-    $pal = if ($dark) { $Palettes.dark } else { $Palettes.light }
+    $pal = @{}
+    $base = if ($dark) { $Palettes.dark } else { $Palettes.light }
+    foreach ($k in $base.Keys) { $pal[$k] = $base[$k] }
+    $a = $Accents["$($script:Cfg.Accent)"]
+    if (-not $a) { $a = $Accents['roxo'] }
+    $pal.AccBrush = $a.Acc; $pal.AccHoverBrush = $a.Hover; $pal.AccTextBrush = $a.Text
+    $v = if ($dark) { $a.Dark } else { $a.Light }
+    $pal.SecBgBrush = $v[0]; $pal.SecFgBrush = $v[1]; $pal.SelBrush = $v[2]
+    $script:AccHex = $a.Acc
     foreach ($k in @($pal.Keys)) {
         try {
             $col = [System.Windows.Media.Color]([System.Windows.Media.ColorConverter]::ConvertFromString([string]$pal[$k]))
@@ -2159,16 +2405,8 @@ $script:tray = $null
 function Show-Toast([string]$title, [string]$text) {
     if (-not $script:Cfg.Notify) { return }
     try {
-        if (-not $script:tray) {
-            $script:tray = New-Object System.Windows.Forms.NotifyIcon
-            $icoFile = @($IconPath, (Join-Path $AppDir 'HarryDownloads.ico')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-            if ($icoFile) { $script:tray.Icon = New-Object System.Drawing.Icon (New-Object IO.MemoryStream (, [IO.File]::ReadAllBytes($icoFile))) }
-            else { $script:tray.Icon = [System.Drawing.SystemIcons]::Information }
-            $script:tray.Text = 'Harry Downloads'
-            $script:tray.Add_BalloonTipClicked({ if ($win.WindowState -eq 'Minimized') { $win.WindowState = 'Normal' }; [void]$win.Activate() })
-            $script:tray.Add_MouseClick({ if ($win.WindowState -eq 'Minimized') { $win.WindowState = 'Normal' }; [void]$win.Activate() })
-        }
-        $script:tray.Visible = $true
+        Ensure-Tray
+        $script:trayOffer = $null
         if ($text.Length -gt 200) { $text = $text.Substring(0, 200) + '...' }
         $script:tray.ShowBalloonTip(6000, $title, $text, [System.Windows.Forms.ToolTipIcon]::Info)
     } catch {}
@@ -2231,66 +2469,140 @@ function Add-QueueItem($it) {
     $ui.QueueCard.Visibility = 'Visible'
     Pump-Queue
 }
-function Pump-Queue {
-    if ($script:dlRunning -or -not $script:toolsReady) { return }
-    $next = $null
-    foreach ($q in $script:queue) { if ($q.State -eq 'pending') { $next = $q; break } }
-    if (-not $next) {
-        if ($script:pendingGh) { Start-GhAutoUpdate $script:pendingGh }
-        if ($script:batch.N -gt 1) {
-            $ui.StatusText.Text = "✅  Fila concluída: $($script:batch.Ok) de $($script:batch.N) downloads deram certo."
-            if (-not $win.IsActive) { Show-Toast 'Fila concluída' "$($script:batch.Ok) de $($script:batch.N) downloads deram certo." }
-        }
-        $script:batch = @{ N = 0; Ok = 0 }
-        return
+function Get-ItemOut($it) {
+    if ($it.Folder) { return $it.Folder }
+    if (-not $script:Cfg.Organize) { return $script:Out }
+    $site = Get-Site $it.Url
+    $tipo = if ($it.Mode -eq 'video') { 'Vídeos' } else { 'Músicas' }
+    $nome = switch ($site) { 'Outro' { 'Outros sites' } 'Twitter' { 'Twitter (X)' } default { $site } }
+    return (Join-Path (Join-Path $script:Out $tipo) $nome)
+}
+function Update-QueueStatus {
+    $n = $script:running.Count
+    if ($n -eq 0) { return }
+    $rs = @($script:running.Values)
+    if ($n -eq 1) {
+        $r = $rs[0]
+        $ui.StatusText.Text = $r.Item.Status
+        if ($r.V -ge 0) { $ui.Progress.IsIndeterminate = $false; $ui.Progress.Value = $r.V } else { $ui.Progress.IsIndeterminate = $true }
+    } else {
+        $known = @($rs | Where-Object { $_.V -ge 0 })
+        $ui.StatusText.Text = "Baixando $n itens ao mesmo tempo..."
+        if ($known.Count -gt 0) {
+            $ui.Progress.IsIndeterminate = $false
+            $ui.Progress.Value = (($known | ForEach-Object { $_.V } | Measure-Object -Average).Average)
+        } else { $ui.Progress.IsIndeterminate = $true }
     }
-    $script:curItem = $next
-    $next.State = 'running'
-    $next.Status = 'Iniciando...'
-    $next.Percent = 0
-    New-Item -ItemType Directory -Force -Path $script:Out | Out-Null
+}
+function Start-QueueJob($it) {
+    $script:jobSeq++
+    $id = [int]$script:jobSeq
+    $js = [hashtable]::Synchronized(@{
+        Queue = $sync.Queue; Cancel = $false; Proc = $null; HasFF = $sync.HasFF; Prefix = ''; Note = ''
+        PrintFile = $null; SpTitle = $null; JobId = $id; ToolsUpdated = $false; LastErr = ''
+    })
+    $script:running[$id] = @{ Item = $it; Sync = $js; V = -1 }
+    $it.State = 'running'
+    $it.Status = 'Iniciando...'
+    $it.Percent = 0
+    $out = Get-ItemOut $it
+    try { New-Item -ItemType Directory -Force -Path $out | Out-Null } catch {}
     Add-Log ''
-    Add-Log "=== $($next.Title) ==="
-    Start-Download $JobMedia @{ Url = $next.Url; Mode = $next.Mode; Quality = $next.Quality; Bitrate = $next.Bitrate; Playlist = $next.Playlist
-                                Subs = $next.Subs; Items = $next.Items; ClipStart = $next.ClipStart; ClipEnd = $next.ClipEnd; Out = $script:Out }
+    Add-Log "=== $($it.Title) ==="
+    $organized = [bool]($script:Cfg.Organize -or $it.Folder)
+    Start-Bg $JobMedia @{ sync = $js; Url = $it.Url; Mode = $it.Mode; Quality = $it.Quality; Bitrate = $it.Bitrate; Playlist = $it.Playlist
+                          Subs = $it.Subs; Items = $it.Items; ClipStart = $it.ClipStart; ClipEnd = $it.ClipEnd; Out = $out
+                          Organized = $organized; Archive = $it.Archive } 'q' $id
+}
+$script:jobSeq = 0
+function Pump-Queue {
+    if (-not $script:toolsReady -or $script:dlRunning) { return }
+    $max = [Math]::Min(3, [Math]::Max(1, [int]$script:Cfg.Parallel))
+    while ($script:running.Count -lt $max) {
+        $next = $null
+        foreach ($q in $script:queue) { if ($q.State -eq 'pending') { $next = $q; break } }
+        if (-not $next) { break }
+        Start-QueueJob $next
+    }
+    if ($script:running.Count -gt 0) { Set-Busy $true; Update-QueueStatus; return }
+    Set-Busy $false
+    if ($script:pendingGh) { Start-GhAutoUpdate $script:pendingGh }
+    if ($script:batch.N -gt 1) {
+        $ui.StatusText.Text = "✅  Fila concluída: $($script:batch.Ok) de $($script:batch.N) downloads deram certo."
+        if (-not $win.IsActive) { Show-Toast 'Fila concluída' "$($script:batch.Ok) de $($script:batch.N) downloads deram certo." }
+    }
+    $script:batch = @{ N = 0; Ok = 0 }
+}
+function Cancel-Job($r) {
+    if (-not $r) { return }
+    $r.Sync.Cancel = $true
+    $r.Item.Status = 'Cancelando...'
+    $p = $r.Sync.Proc
+    if ($p) { try { Start-Process taskkill.exe -ArgumentList "/PID $($p.Id) /T /F" -WindowStyle Hidden } catch {} }
 }
 function Finish-QueueItem($m) {
-    $it = $script:curItem
-    $script:curItem = $null
-    if (-not $it) { Pump-Queue; return }
+    $r = $null
+    if ($m.J -and $script:running.ContainsKey([int]$m.J)) { $r = $script:running[[int]$m.J]; $script:running.Remove([int]$m.J) }
+    if (-not $r) { Pump-Queue; return }
+    $it = $r.Item
+    if ($m.ToolsUpd) { $script:Cfg.ToolsUpd = (Get-Date).ToString('o'); try { Save-Config } catch {} }
     $script:batch.N++
     $files = @($m.Files | Where-Object { $_ })
+    $multi = $script:running.Count -gt 0
     if ($m.Ok) {
         $script:batch.Ok++
         if ($m.SpTitle) { $it.Title = $m.SpTitle }
         elseif (($it.Title -eq $it.Url -or $it.Title -like '🔗*') -and $files.Count -eq 1) { $it.Title = [IO.Path]::GetFileNameWithoutExtension($files[0]) }
         $it.State = 'done'; $it.Percent = 100
-        $it.Status = if ($files.Count -gt 1) { "✅ Concluído ($($files.Count) arquivos)" } else { '✅ Concluído' }
-        $ui.Progress.IsIndeterminate = $false; $ui.Progress.Value = 100
-        $ui.StatusText.Text = "✅  Concluído: $($it.Title)"
+        $it.Status = if ($files.Count -gt 1) { "✅ Concluído ($($files.Count) arquivos)" } elseif ($files.Count -eq 0 -and $it.Archive) { '✔ Já tinha sido baixado' } else { '✅ Concluído' }
+        if (-not $multi) { $ui.Progress.IsIndeterminate = $false; $ui.Progress.Value = 100; $ui.StatusText.Text = "✅  Concluído: $($it.Title)" }
         Add-Log "OK: $($it.Title)"
-        $first = if ($files.Count -gt 0) { $files[0] } else { '' }
-        $folder = if ($first) { Split-Path -Parent $first } else { $script:Out }
-        $ht = if ($files.Count -gt 1) { "$($it.Title) ($($files.Count) arquivos)" } else { $it.Title }
-        Add-History $ht $it.Kind $it.Url $first $folder $it.Mode $it.Quality $it.Bitrate
-        if (-not $win.IsActive) { Show-Toast 'Download concluído' $it.Title }
+        if ($files.Count -gt 0 -or -not $it.Archive) {
+            $first = if ($files.Count -gt 0) { $files[0] } else { '' }
+            $folder = if ($first) { Split-Path -Parent $first } else { Get-ItemOut $it }
+            $ht = if ($files.Count -gt 1) { "$($it.Title) ($($files.Count) arquivos)" } else { $it.Title }
+            Add-History $ht $it.Kind $it.Url $first $folder $it.Mode $it.Quality $it.Bitrate
+            if ($it.Archive) { Count-ChannelDownload $it.Archive }
+            if (-not $win.IsActive) { Show-Toast 'Download concluído' $it.Title }
+        }
         if ($m.Note) { [void](Show-Msg $m.Note) }
     } elseif ($m.Cancel) {
         $it.State = 'canceled'; $it.Status = 'Cancelado'; $it.Percent = 0
-        $ui.Progress.Value = 0
-        $ui.StatusText.Text = 'Download cancelado.'
+        if (-not $multi) { $ui.Progress.Value = 0; $ui.StatusText.Text = 'Download cancelado.' }
     } else {
         $it.State = 'error'; $it.Percent = 0
         $it.Status = '⚠ ' + (($m.Msg -split "`n")[0])
-        $ui.Progress.Value = 0
-        $ui.StatusText.Text = "⚠  $($m.Msg -replace "`n+", ' ')"
-        Add-Log "ERRO: $($m.Msg)"
-        $pend = @($script:queue | Where-Object { $_.State -eq 'pending' }).Count
+        if (-not $multi) { $ui.Progress.Value = 0; $ui.StatusText.Text = "⚠  $($m.Msg -replace "`n+", ' ')" }
+        Add-Log "ERRO: $($it.Title): $($m.Msg)"
+        $pend = @($script:queue | Where-Object { $_.State -in @('pending', 'running') }).Count
         if (-not $win.IsActive) { Show-Toast 'Falha no download' "$($it.Title): $(($m.Msg -split "`n")[0])" }
-        elseif ($pend -eq 0) { [void](Show-Msg $m.Msg 'Warning') }
+        elseif ($pend -eq 0 -and -not $it.Archive) { [void](Show-Msg $m.Msg 'Warning') }
     }
-    Set-Busy $false
     Pump-Queue
+}
+
+# ---------- Não baixar repetido ----------
+function Get-UrlKey([string]$u) {
+    $u = "$u".Trim()
+    $m = [regex]::Match($u, '(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|live/|embed/)|youtu\.be/)([\w-]{11})')
+    if ($m.Success) { return 'yt:' + $m.Groups[1].Value }
+    return ($u.ToLowerInvariant() -replace '[?#].*$', '' -replace '/+$', '')
+}
+function Find-Dup([string]$url, [string]$mode) {
+    $k = Get-UrlKey $url
+    foreach ($h in $script:hist) {
+        if ("$($h.Mode)" -ne $mode) { continue }
+        if ((Get-UrlKey "$($h.Url)") -ne $k) { continue }
+        if ($h.Arquivo -and (Test-Path -LiteralPath "$($h.Arquivo)")) { return $h }
+    }
+    return $null
+}
+function In-Queue([string]$url, [string]$mode) {
+    $k = Get-UrlKey $url
+    foreach ($q in $script:queue) {
+        if ($q.State -in @('pending', 'running') -and $q.Mode -eq $mode -and (Get-UrlKey $q.Url) -eq $k) { return $true }
+    }
+    return $false
 }
 
 # ---------- Prévia do link ----------
@@ -2414,7 +2726,7 @@ function Pick-PlaylistItems {
     <DockPanel Grid.Row="2" Margin="0,14,0,0">
       <Button x:Name="PkAll" Content="Marcar todos" Padding="14,8" Background="$($c.sec)" Foreground="$($c.secf)" BorderThickness="0"/>
       <Button x:Name="PkNone" Content="Desmarcar todos" Padding="14,8" Margin="8,0,0,0" Background="$($c.sec)" Foreground="$($c.secf)" BorderThickness="0"/>
-      <Button x:Name="PkOk" DockPanel.Dock="Right" Content="Confirmar" Padding="22,8" Background="#6C4DF6" Foreground="White" BorderThickness="0" FontWeight="SemiBold" IsDefault="True"/>
+      <Button x:Name="PkOk" DockPanel.Dock="Right" Content="Confirmar" Padding="22,8" Background="$($script:AccHex)" Foreground="White" BorderThickness="0" FontWeight="SemiBold" IsDefault="True"/>
       <Button x:Name="PkCancel" DockPanel.Dock="Right" Content="Cancelar" Padding="14,8" Margin="0,0,8,0" Background="$($c.sec)" Foreground="$($c.secf)" BorderThickness="0" IsCancel="True"/>
       <Border/>
     </DockPanel>
@@ -2460,7 +2772,7 @@ function Handle-Gh($m) {
     try { $v = [version]$m.Version } catch {}
     if ($v -and $v -gt $CurVersion) {
         if ($script:Cfg.AutoUpd -and -not $m.Manual) {
-            if ($script:dlRunning) { $script:pendingGh = $m; Write-LogFile "GitHub: versão $($m.Version) encontrada; será instalada quando a fila terminar."; return }
+            if (Is-Downloading) { $script:pendingGh = $m; Write-LogFile "GitHub: versão $($m.Version) encontrada; será instalada quando a fila terminar."; return }
             Start-GhAutoUpdate $m
             return
         }
@@ -2470,7 +2782,7 @@ function Handle-Gh($m) {
         if ($notes) { $txt += "`n`nNovidades:`n$notes" }
         $txt += "`n`nBaixar e atualizar agora? O programa vai fechar e abrir de novo sozinho."
         if ((Show-Msg $txt 'Question' 'YesNo') -eq 'Yes') {
-            if ($script:dlRunning) { [void](Show-Msg 'Espere o download atual terminar (ou cancele) antes de atualizar.' 'Warning'); return }
+            if (Is-Downloading) { [void](Show-Msg 'Espere o download atual terminar (ou cancele) antes de atualizar.' 'Warning'); return }
             $script:ghBusy = $true
             Start-Bg $JobGhDownload @{ Url = $m.Url; Version = $m.Version; Dest = (Split-Path (Get-DefaultOut) -Parent) }
         }
@@ -2551,14 +2863,20 @@ function Handle-Msg($m) {
     switch ($m.T) {
         'log' { Add-Log $m.V }
         'prog' {
+            if ($m.J) {
+                $r = $script:running[[int]$m.J]
+                if ($r) {
+                    $r.Item.Status = ($m.S -replace '\s+•\s+', ' • ')
+                    if ($m.V -ge 0) { $r.Item.Percent = $m.V; $r.V = $m.V } elseif ($m.V -eq -1) { $r.V = -1 }
+                    Update-QueueStatus
+                }
+                return
+            }
             $ui.StatusText.Text = $m.S
             if ($m.V -eq -1) { $ui.Progress.IsIndeterminate = $true }
             elseif ($m.V -ge 0) { $ui.Progress.IsIndeterminate = $false; $ui.Progress.Value = $m.V }
-            if ($script:curItem) {
-                $script:curItem.Status = ($m.S -replace '\s+•\s+', ' • ')
-                if ($m.V -ge 0) { $script:curItem.Percent = $m.V }
-            }
         }
+        'chan' { Handle-Chan $m }
         'preview' { Show-Preview $m }
         'gh' { Handle-Gh $m }
         'ghdl' {
@@ -2575,7 +2893,7 @@ function Handle-Msg($m) {
             }
             if ($m.Quiet) {
                 Write-LogFile $(if ($m.Ok) { 'Ferramentas atualizadas (verificação semanal).' } else { "Falha ao atualizar as ferramentas: $($m.Msg)" })
-                if (-not $script:dlRunning) { $ui.StatusText.Text = 'Pronto.'; $ui.Progress.IsIndeterminate = $false }
+                if (-not (Is-Downloading)) { $ui.StatusText.Text = 'Pronto.'; $ui.Progress.IsIndeterminate = $false }
                 Pump-Queue
                 return
             }
@@ -2598,11 +2916,12 @@ function Handle-Msg($m) {
             Pump-Queue
         }
         'done' {
+            if ($m.Q) { Finish-QueueItem $m; return }
             $script:dlRunning = $false
-            if ($sync.ToolsUpdated) { $sync.ToolsUpdated = $false; $script:Cfg.ToolsUpd = (Get-Date).ToString('o'); try { Save-Config } catch {} }
+            if ($m.ToolsUpd) { $script:Cfg.ToolsUpd = (Get-Date).ToString('o'); try { Save-Config } catch {} }
             Set-Busy $false
             $ui.Progress.IsIndeterminate = $false
-            if ($m.Q) { Finish-QueueItem $m; return }
+            Pump-Queue
             if ($m.Ok -and $script:archiveWhat) {
                 $kinds = @{ torrent = 'Filme (.torrent)'; subs = 'Legenda'; video = 'Filme' }
                 $d = $script:archiveDet
@@ -2701,6 +3020,7 @@ $timer.Add_Tick({
             $ui.TutTime.Text = (Format-Time $ui.TutSlider.Value) + ' / ' + (Format-Time $tot)
         }
     } catch {}
+    try { if ($script:showEvent -and $script:showEvent.WaitOne(0)) { Show-Main } } catch {}
     $msg = $null
     while ($sync.Queue.TryDequeue([ref]$msg)) { Handle-Msg $msg }
     for ($i = $script:jobs.Count - 1; $i -ge 0; $i--) {
@@ -2710,10 +3030,20 @@ $timer.Add_Tick({
             foreach ($e in $j.PS.Streams.Error) { Add-Log "Erro interno: $e" }
             $j.PS.Dispose(); $j.RS.Dispose()
             $script:jobs.RemoveAt($i)
-            if ($j.Kind -eq 'dl' -and $script:busy) {
+            if ($j.Kind -eq 'q' -and $script:running.ContainsKey([int]$j.Jid)) {
                 $msg = $null
                 while ($sync.Queue.TryDequeue([ref]$msg)) { Handle-Msg $msg }
-                if ($script:busy) { Set-Busy $false; $ui.Progress.IsIndeterminate = $false; $ui.StatusText.Text = '⚠  Erro inesperado. Veja os detalhes técnicos.' }
+                if ($script:running.ContainsKey([int]$j.Jid)) { Finish-QueueItem @{ T = 'done'; Q = $true; J = [int]$j.Jid; Ok = $false; Msg = 'Erro inesperado. Veja os detalhes técnicos.'; Files = @() } }
+            }
+            if ($j.Kind -in @('dl', 'tools') -and ($script:dlRunning -or -not $script:toolsReady)) {
+                $msg = $null
+                while ($sync.Queue.TryDequeue([ref]$msg)) { Handle-Msg $msg }
+                if ($script:dlRunning -or -not $script:toolsReady) {
+                    if ($j.Kind -eq 'dl') { $script:dlRunning = $false }
+                    if ($j.Kind -eq 'tools') { $script:toolsReady = $true }
+                    Set-Busy $false; $ui.Progress.IsIndeterminate = $false; $ui.StatusText.Text = '⚠  Erro inesperado. Veja os detalhes técnicos.'
+                    Pump-Queue
+                }
             }
         }
     }
@@ -2791,7 +3121,7 @@ $ui.OptM4a.Add_Checked({ Update-FormatUi })
 
 function Show-Panel([string]$name) {
     if ($name -ne 'PanelTutorials' -and $script:playing) { $ui.Player.Pause(); $script:playing = $false; $ui.TutPlayBtn.Content = '▶  Continuar' }
-    foreach ($pn in @('PanelDownload', 'PanelHistory', 'PanelMovies', 'PanelWatch', 'PanelTutorials', 'PanelSettings')) {
+    foreach ($pn in @('PanelDownload', 'PanelChannels', 'PanelHistory', 'PanelMovies', 'PanelWatch', 'PanelTutorials', 'PanelSettings')) {
         $ui[$pn].Visibility = if ($pn -eq $name) { 'Visible' } else { 'Collapsed' }
     }
 }
@@ -2800,6 +3130,7 @@ $ui.NavMovies.Add_Checked({ Show-Panel 'PanelMovies'; $ui.MovieQuery.Focus() | O
 $ui.NavWatch.Add_Checked({ Show-Panel 'PanelWatch'; $ui.WatchQuery.Focus() | Out-Null })
 $ui.NavSettings.Add_Checked({ Show-Panel 'PanelSettings' })
 $ui.NavHistory.Add_Checked({ Show-Panel 'PanelHistory' })
+$ui.NavChannels.Add_Checked({ Show-Panel 'PanelChannels' })
 $ui.NavTutorials.Add_Checked({ Show-Panel 'PanelTutorials' })
 
 $script:playing = $false
@@ -2908,8 +3239,26 @@ $ui.DownloadBtn.Add_Click({
     $subs = ($ui.SubsChk.Visibility -eq 'Visible') -and [bool]$ui.SubsChk.IsChecked
     try { $clip = Get-ClipTimes } catch { [void](Show-Msg $_.Exception.Message 'Warning'); return }
     if ($script:multi) {
-        foreach ($l in $script:multi) { Add-QueueItem (New-QItem $l $mode $q $br $false $subs $null $null $null $l) }
+        $links = @($script:multi | Where-Object { -not (In-Queue $_ $mode) })
+        if ($script:Cfg.DupCheck) {
+            $dups = @($links | Where-Object { Find-Dup $_ $mode })
+            if ($dups.Count -gt 0) {
+                $ans = Show-Msg "$($dups.Count) destes links você já baixou (os arquivos ainda estão na pasta).`n`nPular esses e baixar só os outros?" 'Question' 'YesNoCancel'
+                if ($ans -eq 'Cancel') { return }
+                if ($ans -eq 'Yes') { $links = @($links | Where-Object { $dups -notcontains $_ }) }
+            }
+        }
+        foreach ($l in $links) { Add-QueueItem (New-QItem $l $mode $q $br $false $subs $null $null $null $l) }
     } else {
+        if (-not $script:pasted -and (In-Queue $u $mode)) { [void](Show-Msg 'Esse link já está na fila de downloads.'); return }
+        if (-not $script:pasted -and $script:Cfg.DupCheck -and -not $clip[0] -and -not $clip[1]) {
+            $d = Find-Dup $u $mode
+            if ($d) {
+                $ans = Show-Msg "Você já baixou isso em $($d.Data):`n$($d.Titulo)`n`nO arquivo ainda está na pasta. Baixar de novo mesmo assim?`n`n(Clique em Não para abrir a pasta onde ele está.)" 'Question' 'YesNoCancel'
+                if ($ans -eq 'No') { try { Start-Process explorer.exe -ArgumentList "/select,`"$($d.Arquivo)`"" } catch {}; return }
+                if ($ans -ne 'Yes') { return }
+            }
+        }
         $pl = ($ui.PlaylistChk.Visibility -eq 'Visible') -and [bool]$ui.PlaylistChk.IsChecked
         $title = $u
         $items = $null
@@ -2932,7 +3281,9 @@ $ui.QRemoveBtn.Add_Click({
     $it = $ui.QueueList.SelectedItem
     if (-not $it) { [void](Show-Msg 'Clique primeiro em um item da fila.'); return }
     if ($it.State -eq 'running') {
-        if ((Show-Msg 'Esse item está sendo baixado agora. Cancelar o download?' 'Question' 'YesNo') -eq 'Yes') { $ui.CancelBtn.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent))) }
+        if ((Show-Msg 'Esse item está sendo baixado agora. Cancelar o download?' 'Question' 'YesNo') -eq 'Yes') {
+            foreach ($r in @($script:running.Values)) { if ([object]::ReferenceEquals($r.Item, $it)) { Cancel-Job $r } }
+        }
         return
     }
     [void]$script:queue.Remove($it)
@@ -2943,8 +3294,11 @@ $ui.QClearBtn.Add_Click({
     if ($script:queue.Count -eq 0) { $ui.QueueCard.Visibility = 'Collapsed' }
 })
 $ui.QOpenBtn.Add_Click({
-    New-Item -ItemType Directory -Force -Path $script:Out | Out-Null
-    Start-Process explorer.exe -ArgumentList "`"$($script:Out)`""
+    $d = $script:Out
+    $it = $ui.QueueList.SelectedItem
+    if ($it) { $d = Get-ItemOut $it }
+    New-Item -ItemType Directory -Force -Path $d | Out-Null
+    Start-Process explorer.exe -ArgumentList "`"$d`""
 })
 
 # Prévia: eventos
@@ -3059,10 +3413,13 @@ $win.Add_PreviewDrop({
 })
 
 $ui.CancelBtn.Add_Click({
-    $sync.Cancel = $true
     $ui.StatusText.Text = 'Cancelando...'
-    $p = $sync.Proc
-    if ($p) { try { Start-Process taskkill.exe -ArgumentList "/PID $($p.Id) /T /F" -WindowStyle Hidden } catch {} }
+    foreach ($r in @($script:running.Values)) { Cancel-Job $r }
+    if ($script:dlRunning) {
+        $sync.Cancel = $true
+        $p = $sync.Proc
+        if ($p) { try { Start-Process taskkill.exe -ArgumentList "/PID $($p.Id) /T /F" -WindowStyle Hidden } catch {} }
+    }
 })
 
 $doSearch = {
@@ -3112,7 +3469,7 @@ $ui.UpdateToolsBtn.Add_Click({
     Set-Busy $true
     $ui.ToolsStatus.Text = '● Atualizando ferramentas...'
     $ui.ToolsStatus.Foreground = '#8E88AD'
-    Start-Bg $JobTools @{ Deno = $true } 'dl'
+    Start-Bg $JobTools @{ Deno = $true } 'tools'
 })
 
 $script:watchId = $null
@@ -3186,17 +3543,441 @@ $ui.UninstallBtn.Add_Click({
         Remove-Item -LiteralPath $lnk -Force -ErrorAction SilentlyContinue
     }
     Remove-Item -LiteralPath $AppDir -Recurse -Force -ErrorAction SilentlyContinue
+    try { Set-Autostart $false } catch {}
     [void](Show-Msg 'Harry Downloads foi desinstalado.')
-    $win.Close()
+    Quit-App
 })
 
 $win.Add_Closing({
+    param($s, $e)
+    if (-not $script:quitting -and $script:Cfg.TrayClose -and -not $SelfTest) {
+        $e.Cancel = $true
+        [void]$win.Dispatcher.BeginInvoke([Action]{ Hide-ToTray })
+        return
+    }
     try { if ($script:tray) { $script:tray.Visible = $false; $script:tray.Dispose() } } catch {}
+    foreach ($r in @($script:running.Values)) { $p = $r.Sync.Proc; if ($p) { try { Start-Process taskkill.exe -ArgumentList "/PID $($p.Id) /T /F" -WindowStyle Hidden } catch {} } }
+    try { $script:HPlayerOn = $false; $ui.HPlayer.Close() } catch {}
     $p = $sync.Proc
     if ($p) { try { Start-Process taskkill.exe -ArgumentList "/PID $($p.Id) /T /F" -WindowStyle Hidden } catch {} }
     $timer.Stop()
     try { $ghTimer.Stop() } catch {}
     try { $toolsTimer.Stop() } catch {}
+    try { $trayTimer.Stop(); $chanTimer.Stop() } catch {}
+})
+$win.Add_Closed({ try { [System.Windows.Threading.Dispatcher]::CurrentDispatcher.BeginInvokeShutdown('Background') } catch {} })
+
+# ---------- Sair de verdade ----------
+$script:quitting = $false
+function Quit-App {
+    $script:quitting = $true
+    try { $win.Close() } catch {}
+}
+
+# ---------- Ícone perto do relógio ----------
+function Show-Main {
+    try {
+        if (-not $win.IsVisible) { $win.Show() }
+        if ($win.WindowState -eq 'Minimized') { $win.WindowState = 'Normal' }
+        [void]$win.Activate()
+    } catch {}
+}
+function Ensure-Tray {
+    if ($script:tray) { $script:tray.Visible = $true; return }
+    $script:tray = New-Object System.Windows.Forms.NotifyIcon
+    $icoFile = @($IconPath, (Join-Path $AppDir 'HarryDownloads.ico')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if ($icoFile) { $script:tray.Icon = New-Object System.Drawing.Icon (New-Object IO.MemoryStream (, [IO.File]::ReadAllBytes($icoFile))) }
+    else { $script:tray.Icon = [System.Drawing.SystemIcons]::Information }
+    $script:tray.Text = 'Harry Downloads'
+    $menu = New-Object System.Windows.Forms.ContextMenuStrip
+    [void]$menu.Items.Add('Abrir o Harry Downloads', $null, { Show-Main })
+    [void]$menu.Items.Add('Baixar o link copiado (vídeo)', $null, { Tray-Download 'video' })
+    [void]$menu.Items.Add('Baixar o link copiado (MP3)', $null, { Tray-Download 'mp3' })
+    [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
+    [void]$menu.Items.Add('Sair', $null, { Quit-App })
+    $script:tray.ContextMenuStrip = $menu
+    $script:tray.Add_BalloonTipClicked({
+        if ($script:trayOffer -and ((Get-Date) - $script:trayOffer.At).TotalSeconds -lt 60) { $o = $script:trayOffer; $script:trayOffer = $null; Quick-Download $o.Url $null }
+        else { Show-Main }
+    })
+    $script:tray.Add_MouseClick({ param($s, $e) if ($e.Button -eq [System.Windows.Forms.MouseButtons]::Left) { Show-Main } })
+    $script:tray.Visible = $true
+}
+function Get-UiFormat {
+    $mode = if ($ui.OptVideo.IsChecked) { 'video' } elseif ($ui.OptMp3.IsChecked) { 'mp3' } else { 'm4a' }
+    $q = @('', '1080', '720', '480', '360')[[Math]::Max(0, $ui.QualityBox.SelectedIndex)]
+    $br = @('320', '192', '128')[[Math]::Max(0, $ui.BitrateBox.SelectedIndex)]
+    return @{ Mode = $mode; Q = $q; Br = $br }
+}
+function Quick-Download([string]$url, [string]$mode) {
+    if (-not $url) { return }
+    $f = Get-UiFormat
+    if (-not $mode) { $mode = $f.Mode }
+    $site = Get-Site $url
+    if ($site -eq 'Spotify' -or ($site -eq 'SoundCloud' -and $mode -eq 'video')) { $mode = 'mp3' }
+    if (In-Queue $url $mode) { Show-Toast 'Harry Downloads' 'Esse link já está na fila.'; return }
+    if (-not $script:toolsReady) { Show-Toast 'Harry Downloads' 'As ferramentas ainda estão sendo preparadas. O download começa logo em seguida.' }
+    Add-QueueItem (New-QItem $url $mode $f.Q $f.Br $false $false $null $null $null $url)
+    $tipo = if ($mode -eq 'video') { 'vídeo' } else { $mode.ToUpper() }
+    $script:trayOffer = $null
+    if ($script:tray -and -not $win.IsVisible) { try { $script:tray.ShowBalloonTip(4000, 'Download na fila', "Baixando como $tipo. Clique no ícone para acompanhar.", [System.Windows.Forms.ToolTipIcon]::Info) } catch {} }
+}
+function Tray-Download([string]$mode) {
+    $t = ''
+    try { $t = "$([Windows.Clipboard]::GetText())".Trim() } catch {}
+    if ($t -notmatch '^https?://\S+$') { Show-Main; [void](Show-Msg 'Copie primeiro o link do vídeo ou da música (Ctrl+C) e tente de novo.'); return }
+    $script:trayClip = $t
+    Quick-Download $t $mode
+}
+function Hide-ToTray {
+    Ensure-Tray
+    try { $script:trayClip = "$([Windows.Clipboard]::GetText())".Trim() } catch { $script:trayClip = '' }
+    $win.Hide()
+    if (-not $script:Cfg.TrayTip) {
+        $script:Cfg.TrayTip = $true
+        try { Save-Config } catch {}
+        try { $script:tray.ShowBalloonTip(8000, 'O Harry Downloads continua aqui', 'Copie um link e eu ofereço o download. Para sair de vez, clique com o botão direito neste ícone e escolha Sair.', [System.Windows.Forms.ToolTipIcon]::Info) } catch {}
+    }
+}
+$script:trayClip = ''
+$script:trayOffer = $null
+$trayTimer = New-Object System.Windows.Threading.DispatcherTimer
+$trayTimer.Interval = [TimeSpan]::FromMilliseconds(1500)
+$trayTimer.Add_Tick({
+    if ($win.IsVisible -or -not $script:Cfg.ClipWatch -or -not $script:tray) { return }
+    $t = ''
+    try { $t = "$([Windows.Clipboard]::GetText())".Trim() } catch { return }
+    if (-not $t -or $t -eq $script:trayClip) { return }
+    $script:trayClip = $t
+    if ($t -notmatch '^https?://\S+$') { return }
+    $site = Get-Site $t
+    if ($site -eq 'Outro') { return }
+    $f = Get-UiFormat
+    $tipo = if ($site -eq 'Spotify' -or ($site -eq 'SoundCloud' -and $f.Mode -eq 'video')) { 'MP3' } elseif ($f.Mode -eq 'video') { 'vídeo' } else { $f.Mode.ToUpper() }
+    $script:trayOffer = @{ Url = $t; At = Get-Date }
+    try { $script:tray.ShowBalloonTip(10000, "Link do $site copiado", "Clique aqui para baixar como $tipo.", [System.Windows.Forms.ToolTipIcon]::Info) } catch {}
+})
+$trayTimer.Start()
+
+# ---------- Abrir junto com o Windows ----------
+function Set-Autostart([bool]$on) {
+    $lnk = Join-Path ([Environment]::GetFolderPath('Startup')) "$AppName.lnk"
+    if (-not $on) { Remove-Item -LiteralPath $lnk -Force -ErrorAction SilentlyContinue; return }
+    $exe = Join-Path $AppDir 'Harry Downloads.exe'
+    $ws = New-Object -ComObject WScript.Shell
+    $sc = $ws.CreateShortcut($lnk)
+    if (Test-Path -LiteralPath $exe) {
+        $sc.TargetPath = $exe
+        $sc.Arguments = '-Tray'
+        $sc.IconLocation = "$exe,0"
+    } else {
+        $sc.TargetPath = Join-Path $env:SystemRoot 'System32\conhost.exe'
+        $sc.Arguments = "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File `"$(Join-Path $AppDir 'HarryDownloads.ps1')`" -Tray"
+    }
+    $sc.WorkingDirectory = $AppDir
+    $sc.Description = $AppName
+    $sc.Save()
+}
+
+# ---------- Canais seguidos ----------
+$ChanPath = Join-Path $AppDir 'canais.json'
+$ChanDir = Join-Path $AppDir 'canais'
+$script:chans = New-Object 'System.Collections.ObjectModel.ObservableCollection[object]'
+$script:chanBusy = $false
+function Load-Channels {
+    $script:chans.Clear()
+    try {
+        if (Test-Path -LiteralPath $ChanPath) {
+            $arr = [IO.File]::ReadAllText($ChanPath, [Text.Encoding]::UTF8) | ConvertFrom-Json
+            foreach ($c in @($arr)) { if ($c -and $c.Url) { $script:chans.Add($c) } }
+        }
+    } catch {}
+    $ui.ChanList.ItemsSource = $script:chans
+}
+function Save-Channels {
+    try {
+        New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
+        $json = ConvertTo-Json -InputObject @($script:chans) -Depth 4
+        [IO.File]::WriteAllText($ChanPath, $json, [Text.Encoding]::UTF8)
+    } catch {}
+    try { $ui.ChanList.Items.Refresh() } catch {}
+}
+function Normalize-ChannelUrl([string]$u) {
+    $u = $u.Trim()
+    if ($u -match '^https?://(www\.|m\.)?youtube\.com/(@[^/?#]+|channel/[^/?#]+|c/[^/?#]+|user/[^/?#]+)/?$') { $u = $u.TrimEnd('/') + '/videos' }
+    return $u
+}
+function Get-ChannelFolder($c) {
+    $tipo = if ($c.Mode -eq 'mp3') { 'Músicas' } else { 'Vídeos' }
+    $base = if ($script:Cfg.Organize) { Join-Path (Join-Path $script:Out $tipo) 'Canais' } else { Join-Path $script:Out 'Canais' }
+    return (Join-Path $base (Clean "$($c.Nome)"))
+}
+function Count-ChannelDownload([string]$archive) {
+    foreach ($c in $script:chans) {
+        if ((Join-Path $ChanDir "$($c.Arquivo)") -eq $archive) { $c.Baixados = [int]$c.Baixados + 1; Save-Channels; return }
+    }
+}
+function Start-ChannelCheck([object[]]$list, [switch]$Manual) {
+    if ($script:chanBusy -or -not $script:toolsReady) { if ($Manual) { $ui.ChanInfo.Text = 'Espere: já estou verificando (ou as ferramentas ainda estão sendo preparadas).' }; return }
+    $l = @($list | ForEach-Object { @{ Url = "$($_.Url)"; Archive = (Join-Path $ChanDir "$($_.Arquivo)") } })
+    if ($l.Count -eq 0) { return }
+    $script:chanBusy = $true
+    $script:chanManual = [bool]$Manual
+    if ($Manual) { $ui.ChanInfo.Text = "Verificando $($l.Count) canal(is)..." }
+    Start-Bg $JobChannels @{ Op = 'check'; List = $l }
+}
+function Handle-Chan($m) {
+    $script:chanBusy = $false
+    if ($m.Error) { $ui.ChanInfo.Text = "⚠  $($m.Error)"; $ui.ChanAddBtn.IsEnabled = $true; return }
+    if ($m.Op -eq 'add') {
+        $ui.ChanAddBtn.IsEnabled = $true
+        $r = @($m.Results)[0]
+        if (-not $r -or -not $r.Ok) {
+            $ui.ChanInfo.Text = "⚠  Não consegui seguir: $(if ($r) { $r.Msg } else { 'erro desconhecido' })"
+            if ($script:pendingChan) { Remove-Item -LiteralPath (Join-Path $ChanDir $script:pendingChan.Arquivo) -Force -ErrorAction SilentlyContinue }
+            $script:pendingChan = $null
+            return
+        }
+        $c = $script:pendingChan
+        $script:pendingChan = $null
+        $c.Nome = $r.Name
+        $c.Ultima = (Get-Date).ToString('dd/MM/yyyy HH:mm')
+        $script:chans.Add($c)
+        Save-Channels
+        $ui.ChanUrl.Text = ''
+        $ui.ChanInfo.Text = "✅  Seguindo ""$($r.Name)"". Os $($r.Count) vídeos mais recentes foram marcados como vistos; os próximos serão baixados sozinhos."
+        return
+    }
+    $novos = 0; $erros = @()
+    foreach ($r in @($m.Results)) {
+        $c = $script:chans | Where-Object { "$($_.Url)" -eq $r.Url } | Select-Object -First 1
+        if (-not $c) { continue }
+        $c.Ultima = (Get-Date).ToString('dd/MM/yyyy HH:mm')
+        $c.UltimaIso = (Get-Date).ToString('o')
+        if (-not $r.Ok) { $erros += "$($c.Nome): $($r.Msg)"; continue }
+        $mode = if ($c.Mode -eq 'mp3') { 'mp3' } else { 'video' }
+        foreach ($v in @($r.New)) {
+            if (In-Queue $v.Url $mode) { continue }
+            $it = New-QItem $v.Url $mode '' '192' $false $false $null $null $null "📡 $($v.Title)"
+            $it.Archive = Join-Path $ChanDir "$($c.Arquivo)"
+            $it.Folder = Get-ChannelFolder $c
+            Add-QueueItem $it
+            $novos++
+        }
+    }
+    Save-Channels
+    $txt = if ($novos -gt 0) { "📡  $novos vídeo(s) novo(s) entraram na fila de downloads." } else { '✔  Nenhum vídeo novo.' }
+    if ($erros.Count -gt 0) { $txt += "`n⚠  " + ($erros -join "`n⚠  ") }
+    $ui.ChanInfo.Text = $txt
+    if ($novos -gt 0 -and -not $win.IsActive) { Show-Toast 'Canais seguidos' "$novos vídeo(s) novo(s) sendo baixado(s)." }
+}
+$ui.ChanAddBtn.Add_Click({
+    if (-not $script:toolsReady) { $ui.ChanInfo.Text = 'Espere as ferramentas terminarem de ser preparadas.'; return }
+    if ($script:chanBusy) { $ui.ChanInfo.Text = 'Espere a verificação atual terminar.'; return }
+    $u = $ui.ChanUrl.Text.Trim()
+    if ($u -notmatch '^https?://\S+$') { $ui.ChanInfo.Text = '⚠  Cole o link de um canal ou de uma playlist (começando com https://).'; return }
+    $u = Normalize-ChannelUrl $u
+    if ($script:chans | Where-Object { "$($_.Url)" -eq $u }) { $ui.ChanInfo.Text = 'Você já segue esse canal.'; return }
+    $mode = if ($ui.ChanMode.SelectedIndex -eq 1) { 'mp3' } else { 'video' }
+    $arq = ('{0}.txt' -f [guid]::NewGuid().ToString('N').Substring(0, 12))
+    $script:pendingChan = [pscustomobject]@{ Url = $u; Nome = $u; Mode = $mode; Formato = $(if ($mode -eq 'mp3') { 'MP3' } else { 'Vídeo' }); Arquivo = $arq; Ultima = ''; UltimaIso = (Get-Date).ToString('o'); Baixados = 0; Adicionado = (Get-Date).ToString('dd/MM/yyyy') }
+    $ui.ChanAddBtn.IsEnabled = $false
+    $ui.ChanInfo.Text = 'Lendo o canal... (pode levar alguns segundos)'
+    $script:chanBusy = $true
+    Start-Bg $JobChannels @{ Op = 'add'; List = @(@{ Url = $u; Archive = (Join-Path $ChanDir $arq) }) }
+})
+$ui.ChanCheckBtn.Add_Click({
+    if ($script:chans.Count -eq 0) { $ui.ChanInfo.Text = 'Você ainda não segue nenhum canal. Cole o link acima e clique em Seguir.'; return }
+    $sel = @($ui.ChanList.SelectedItems)
+    $list = if ($sel.Count -gt 0) { $sel } else { @($script:chans) }
+    Start-ChannelCheck $list -Manual
+})
+$ui.ChanOpenBtn.Add_Click({
+    $c = $ui.ChanList.SelectedItem
+    $d = if ($c) { Get-ChannelFolder $c } elseif ($script:Cfg.Organize) { Join-Path $script:Out 'Vídeos\Canais' } else { Join-Path $script:Out 'Canais' }
+    New-Item -ItemType Directory -Force -Path $d | Out-Null
+    Start-Process explorer.exe -ArgumentList "`"$d`""
+})
+$ui.ChanRemoveBtn.Add_Click({
+    $c = $ui.ChanList.SelectedItem
+    if (-not $c) { $ui.ChanInfo.Text = 'Clique primeiro em um canal da lista.'; return }
+    if ((Show-Msg "Deixar de seguir ""$($c.Nome)""?`n`nOs vídeos já baixados continuam na pasta." 'Question' 'YesNo') -ne 'Yes') { return }
+    Remove-Item -LiteralPath (Join-Path $ChanDir "$($c.Arquivo)") -Force -ErrorAction SilentlyContinue
+    [void]$script:chans.Remove($c)
+    Save-Channels
+    $ui.ChanInfo.Text = 'Pronto, você deixou de seguir esse canal.'
+})
+$chanTimer = New-Object System.Windows.Threading.DispatcherTimer
+$chanTimer.Interval = [TimeSpan]::FromMinutes(10)
+$chanTimer.Add_Tick({
+    if (-not $script:toolsReady -or $script:chanBusy -or $script:chans.Count -eq 0) { return }
+    $due = @($script:chans | Where-Object {
+        $t = [datetime]::MinValue
+        try { if ($_.UltimaIso) { $t = [datetime]::Parse("$($_.UltimaIso)") } } catch {}
+        ((Get-Date) - $t).TotalHours -ge 6
+    })
+    if ($due.Count -gt 0) { Start-ChannelCheck $due }
+})
+$chanTimer.Start()
+
+# ---------- Histórico: busca, filtro e player ----------
+function Test-HistItem($h) {
+    $f = $ui.HistFilter.SelectedIndex
+    $mode = "$($h.Mode)"
+    if ($f -eq 1 -and $mode -ne 'video') { return $false }
+    if ($f -eq 2 -and $mode -notin @('mp3', 'm4a')) { return $false }
+    if ($f -eq 3 -and $mode -ne 'archive') { return $false }
+    $q = $ui.HistSearch.Text.Trim()
+    if ($q) {
+        $hay = "$($h.Titulo) $($h.Tipo) $($h.Url)"
+        if ($hay.IndexOf($q, [StringComparison]::OrdinalIgnoreCase) -lt 0) { return $false }
+    }
+    return $true
+}
+function Update-HistFilter {
+    $ui.HistSearchHint.Visibility = if ($ui.HistSearch.Text) { 'Collapsed' } else { 'Visible' }
+    try {
+        $view = [System.Windows.Data.CollectionViewSource]::GetDefaultView($script:hist)
+        if (-not $ui.HistSearch.Text.Trim() -and $ui.HistFilter.SelectedIndex -le 0) { $view.Filter = $null }
+        else { $view.Filter = [Predicate[object]]{ param($o) Test-HistItem $o } }
+        $view.Refresh()
+    } catch { Write-LogFile "Filtro do histórico: $($_.Exception.Message)" }
+}
+$ui.HistSearch.Add_TextChanged({ Update-HistFilter })
+$ui.HistFilter.Add_SelectionChanged({ Update-HistFilter })
+
+$script:HPlayerOn = $false
+$script:hpDrag = $false
+function Play-Here($h) {
+    $f = "$($h.Arquivo)"
+    if (-not $f -or -not (Test-Path -LiteralPath $f)) { [void](Show-Msg 'Não encontrei o arquivo. Ele pode ter sido movido ou apagado.' 'Warning'); return }
+    $ext = [IO.Path]::GetExtension($f).ToLowerInvariant()
+    $video = @('.mp4', '.m4v', '.mov', '.wmv', '.avi')
+    $audio = @('.mp3', '.m4a', '.aac', '.wav', '.wma')
+    if ($ext -notin ($video + $audio)) {
+        [void](Show-Msg "Esse tipo de arquivo ($ext) não toca aqui dentro. Vou abrir no player do Windows.")
+        Start-Process -FilePath $f
+        return
+    }
+    try { if ($script:playing) { $ui.Player.Pause(); $script:playing = $false; $ui.TutPlayBtn.Content = '▶  Continuar' } } catch {}
+    $ui.HVideoBox.Visibility = if ($ext -in $video) { 'Visible' } else { 'Collapsed' }
+    $ui.HPlayerCard.Visibility = 'Visible'
+    $ui.HPTitle.Text = "$($h.Titulo)"
+    $ui.HPSlider.Value = 0
+    $ui.HPlayer.Source = [Uri]$f
+    $ui.HPlayer.Play()
+    $script:HPlayerOn = $true
+    $ui.HPPauseBtn.Content = '⏸'
+}
+$ui.HPlayBtn.Add_Click({ $h = Get-HistSel; if ($h) { Play-Here $h } })
+$ui.HPPauseBtn.Add_Click({
+    if (-not $ui.HPlayer.Source) { return }
+    if ($script:HPlayerOn) { $ui.HPlayer.Pause(); $script:HPlayerOn = $false; $ui.HPPauseBtn.Content = '▶' }
+    else { $ui.HPlayer.Play(); $script:HPlayerOn = $true; $ui.HPPauseBtn.Content = '⏸' }
+})
+$ui.HPCloseBtn.Add_Click({
+    try { $ui.HPlayer.Stop(); $ui.HPlayer.Close(); $ui.HPlayer.Source = $null } catch {}
+    $script:HPlayerOn = $false
+    $ui.HPlayerCard.Visibility = 'Collapsed'
+})
+$ui.HPlayer.Add_MediaEnded({ $ui.HPlayer.Stop(); $script:HPlayerOn = $false; $ui.HPPauseBtn.Content = '▶' })
+$ui.HPlayer.Add_MediaFailed({ param($s, $e) $script:HPlayerOn = $false; [void](Show-Msg "Não consegui tocar esse arquivo aqui dentro ($($e.ErrorException.Message)). Use Abrir arquivo." 'Warning') })
+$ui.HPSlider.Add_PreviewMouseDown({ $script:hpDrag = $true })
+$ui.HPSlider.Add_PreviewMouseUp({ $script:hpDrag = $false; try { $ui.HPlayer.Position = [TimeSpan]::FromSeconds($ui.HPSlider.Value) } catch {} })
+$hpTimer = New-Object System.Windows.Threading.DispatcherTimer
+$hpTimer.Interval = [TimeSpan]::FromMilliseconds(250)
+$hpTimer.Add_Tick({
+    try {
+        if ($ui.HPlayerCard.Visibility -ne 'Visible' -or -not $ui.HPlayer.Source) { return }
+        if ($ui.HPlayer.NaturalDuration.HasTimeSpan) {
+            $tot = $ui.HPlayer.NaturalDuration.TimeSpan.TotalSeconds
+            $ui.HPSlider.Maximum = [Math]::Max(1, $tot)
+            if (-not $script:hpDrag) { $ui.HPSlider.Value = $ui.HPlayer.Position.TotalSeconds }
+            $ui.HPTime.Text = (Format-Time $ui.HPSlider.Value) + ' / ' + (Format-Time $tot)
+        }
+    } catch {}
+})
+$hpTimer.Start()
+
+# ---------- Configurações novas ----------
+$ui.ParallelBox.SelectedIndex = [Math]::Min(2, [Math]::Max(0, [int]$script:Cfg.Parallel - 1))
+$ui.ParallelBox.Add_SelectionChanged({ $script:Cfg.Parallel = [Math]::Max(0, $ui.ParallelBox.SelectedIndex) + 1; Save-Config; Pump-Queue })
+$ui.OrganizeChk.IsChecked = [bool]$script:Cfg.Organize
+$ui.OrganizeChk.Add_Click({ $script:Cfg.Organize = [bool]$ui.OrganizeChk.IsChecked; Save-Config })
+$ui.DupChk.IsChecked = [bool]$script:Cfg.DupCheck
+$ui.DupChk.Add_Click({ $script:Cfg.DupCheck = [bool]$ui.DupChk.IsChecked; Save-Config })
+$accKeys = @($Accents.Keys)
+$ui.AccentBox.SelectedIndex = [Math]::Max(0, [array]::IndexOf($accKeys, "$($script:Cfg.Accent)"))
+$ui.AccentBox.Add_SelectionChanged({ $script:Cfg.Accent = $accKeys[[Math]::Max(0, $ui.AccentBox.SelectedIndex)]; Apply-Theme; Save-Config })
+$ui.TrayChk.IsChecked = [bool]$script:Cfg.TrayClose
+$ui.TrayChk.Add_Click({
+    $script:Cfg.TrayClose = [bool]$ui.TrayChk.IsChecked; Save-Config
+    if ($script:Cfg.TrayClose) { Ensure-Tray } elseif ($script:tray -and -not $script:Cfg.Notify) { $script:tray.Visible = $false }
+})
+$ui.AutostartChk.IsChecked = [bool]$script:Cfg.Autostart
+$ui.AutostartChk.Add_Click({
+    $on = [bool]$ui.AutostartChk.IsChecked
+    try { Set-Autostart $on; $script:Cfg.Autostart = $on; Save-Config }
+    catch { $ui.AutostartChk.IsChecked = -not $on; [void](Show-Msg "Não consegui mudar isso: $($_.Exception.Message)" 'Warning') }
+})
+
+# ---------- Backup ----------
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+function Save-Backup([string]$file) {
+    Save-Config; Save-History; Save-Channels
+    if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force }
+    $zip = [System.IO.Compression.ZipFile]::Open($file, 'Create')
+    try {
+        foreach ($n in @('config.json', 'historico.json', 'canais.json')) {
+            $f = Join-Path $AppDir $n
+            if (Test-Path -LiteralPath $f) { [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f, $n) }
+        }
+        if (Test-Path -LiteralPath $ChanDir) {
+            foreach ($f in Get-ChildItem -LiteralPath $ChanDir -Filter '*.txt' -File) { [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f.FullName, "canais/$($f.Name)") }
+        }
+    } finally { $zip.Dispose() }
+}
+function Restore-Backup([string]$file) {
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($file)
+    try {
+        $ents = @($zip.Entries | Where-Object { $_.FullName -in @('config.json', 'historico.json', 'canais.json') -or $_.FullName -match '^canais/[\w-]+\.txt$' })
+        if (-not ($ents | Where-Object { $_.FullName -in @('config.json', 'historico.json') })) { throw 'Esse arquivo não é um backup do Harry Downloads.' }
+        New-Item -ItemType Directory -Force -Path $ChanDir | Out-Null
+        foreach ($e in $ents) {
+            $dest = Join-Path $AppDir ($e.FullName -replace '/', '\')
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($e, $dest, $true)
+        }
+    } finally { $zip.Dispose() }
+}
+function Restart-App {
+    $exe = Join-Path $AppDir 'Harry Downloads.exe'
+    if (Test-Path -LiteralPath $exe) { Start-Process -FilePath $exe }
+    else {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File `"$(Join-Path $AppDir 'HarryDownloads.ps1')`""
+        $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+        [void][System.Diagnostics.Process]::Start($psi)
+    }
+    Quit-App
+}
+$ui.BackupSaveBtn.Add_Click({
+    $dlg = New-Object Microsoft.Win32.SaveFileDialog
+    $dlg.Filter = 'Backup do Harry Downloads (*.zip)|*.zip'
+    $dlg.FileName = 'Backup Harry Downloads {0:yyyy-MM-dd}.zip' -f (Get-Date)
+    $dlg.InitialDirectory = [Environment]::GetFolderPath('MyDocuments')
+    if (-not $dlg.ShowDialog($win)) { return }
+    try { Save-Backup $dlg.FileName; [void](Show-Msg "Backup salvo em:`n$($dlg.FileName)") }
+    catch { [void](Show-Msg "Não consegui salvar o backup: $($_.Exception.Message)" 'Warning') }
+})
+$ui.BackupLoadBtn.Add_Click({
+    if (Is-Downloading) { [void](Show-Msg 'Espere os downloads terminarem antes de restaurar um backup.' 'Warning'); return }
+    $dlg = New-Object Microsoft.Win32.OpenFileDialog
+    $dlg.Filter = 'Backup do Harry Downloads (*.zip)|*.zip'
+    if (-not $dlg.ShowDialog($win)) { return }
+    if ((Show-Msg "Restaurar o backup?`n`nO histórico, os canais seguidos e as preferências atuais serão trocados pelos do backup, e o programa vai abrir de novo." 'Question' 'YesNo') -ne 'Yes') { return }
+    try { Restore-Backup $dlg.FileName } catch { [void](Show-Msg "Não consegui restaurar: $($_.Exception.Message)" 'Warning'); return }
+    Restart-App
 })
 
 # ---------- Novidades ----------
@@ -3219,7 +4000,7 @@ function Show-Novidades([string]$since) {
         <StackPanel x:Name="NwList"/>
       </ScrollViewer>
     </Border>
-    <Button x:Name="NwOk" Content="Entendi" HorizontalAlignment="Right" Margin="0,16,0,0" Padding="26,9" Background="#6C4DF6" Foreground="White" BorderThickness="0" FontWeight="SemiBold" IsDefault="True"/>
+    <Button x:Name="NwOk" Content="Entendi" HorizontalAlignment="Right" Margin="0,16,0,0" Padding="26,9" Background="$($script:AccHex)" Foreground="White" BorderThickness="0" FontWeight="SemiBold" IsDefault="True"/>
   </StackPanel>
 </Window>
 "@
@@ -3252,13 +4033,13 @@ $ui.NewsBtn.Add_Click({ try { Show-Novidades '' } catch {} })
 $toolsTimer = New-Object System.Windows.Threading.DispatcherTimer
 $toolsTimer.Interval = [TimeSpan]::FromHours(1)
 $toolsTimer.Add_Tick({
-    if ($script:dlRunning -or -not $script:toolsReady) { return }
+    if ((Is-Downloading) -or -not $script:toolsReady) { return }
     $last = [datetime]::MinValue
     try { if ($script:Cfg.ToolsUpd) { $last = [datetime]::Parse($script:Cfg.ToolsUpd) } } catch {}
     if (((Get-Date) - $last).TotalDays -lt 7) { return }
     $script:toolsReady = $false
     Write-LogFile 'Atualizando as ferramentas (verificação semanal)...'
-    Start-Bg $JobTools @{ Quiet = $true; Deno = $true } 'bg'
+    Start-Bg $JobTools @{ Quiet = $true; Deno = $true } 'tools'
 })
 $toolsTimer.Start()
 
@@ -3296,7 +4077,91 @@ $ui.Progress.IsIndeterminate = $true
 $ui.StatusText.Text = 'Preparando as ferramentas (na primeira vez pode levar alguns minutos)...'
 $denoLast = [datetime]::MinValue
 try { if ($script:Cfg.DenoUpd) { $denoLast = [datetime]::Parse($script:Cfg.DenoUpd) } } catch {}
-Start-Bg $JobTools @{ Deno = (((Get-Date) - $denoLast).TotalDays -ge 7) } 'dl'
+if (-not $SelfTest) { Start-Bg $JobTools @{ Deno = (((Get-Date) - $denoLast).TotalDays -ge 7) } 'tools' }
+Load-Channels
+if ($script:Cfg.TrayClose -or $Tray) { try { Ensure-Tray } catch {} }
 $timer.Start()
 $ui.UrlBox.Focus() | Out-Null
-[void]$win.ShowDialog()
+
+if ($SelfTest) {
+    # Teste automático (usado na publicação): abre a janela, usa cada parte e fecha
+    $script:selfLog = New-Object System.Collections.Generic.List[string]
+    $script:selfFail = 0
+    function Self-Step([string]$name, [scriptblock]$code) {
+        try {
+            $ErrorActionPreference = 'Stop'
+            & $code
+            $script:selfLog.Add("OK    $name")
+        } catch {
+            $script:selfFail++
+            $script:selfLog.Add("FALHA $name :: $($_.Exception.Message) :: linha $($_.InvocationInfo.ScriptLineNumber)")
+        }
+    }
+    $selfTimer = New-Object System.Windows.Threading.DispatcherTimer
+    $selfTimer.Interval = [TimeSpan]::FromSeconds(4)
+    $selfTimer.Add_Tick({
+        $selfTimer.Stop()
+        Self-Step 'menu' { foreach ($n in @('NavChannels', 'NavMovies', 'NavWatch', 'NavHistory', 'NavTutorials', 'NavSettings', 'NavDownload')) { $ui[$n].IsChecked = $true } }
+        Self-Step 'cores e temas' { foreach ($t in @('light', 'dark')) { $script:Cfg.Theme = $t; foreach ($k in $Accents.Keys) { $script:Cfg.Accent = $k; Apply-Theme } }; $script:Cfg.Theme = 'auto'; $script:Cfg.Accent = 'roxo'; Apply-Theme }
+        Self-Step 'caixa de cor' { $ui.AccentBox.SelectedIndex = 2; $ui.AccentBox.SelectedIndex = 0 }
+        Self-Step 'downloads ao mesmo tempo' { $ui.ParallelBox.SelectedIndex = 2; $ui.ParallelBox.SelectedIndex = 1 }
+        Self-Step 'histórico' {
+            $tmp = Join-Path $env:TEMP 'harry-teste.mp3'
+            [IO.File]::WriteAllBytes($tmp, [byte[]](1..10))
+            Add-History 'Música de teste' 'MP3 • 192 kbps' 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' $tmp $env:TEMP 'mp3' '' '192'
+            $ui.HistSearch.Text = 'teste'
+            if (@([System.Windows.Data.CollectionViewSource]::GetDefaultView($script:hist)).Count -lt 1) { throw 'a busca escondeu o item' }
+            $ui.HistSearch.Text = 'zzzz'
+            if (@([System.Windows.Data.CollectionViewSource]::GetDefaultView($script:hist)).Count -ne 0) { throw 'a busca não filtrou' }
+            $ui.HistSearch.Text = ''
+            foreach ($i in 0..3) { $ui.HistFilter.SelectedIndex = $i }
+            $ui.HistFilter.SelectedIndex = 0
+        }
+        Self-Step 'repetidos' {
+            if (-not (Find-Dup 'https://youtu.be/dQw4w9WgXcQ' 'mp3')) { throw 'não achou o repetido' }
+            if (Find-Dup 'https://youtu.be/dQw4w9WgXcQ' 'video') { throw 'achou repetido no formato errado' }
+        }
+        Self-Step 'fila' {
+            $it = New-QItem 'https://vimeo.com/76979871' 'video' '720' '192' $false $false $null $null $null 'teste'
+            $null = Get-ItemOut $it
+            $script:queue.Add($it); $ui.QueueCard.Visibility = 'Visible'
+            if (-not (In-Queue 'https://vimeo.com/76979871' 'video')) { throw 'In-Queue falhou' }
+            [void]$script:queue.Remove($it)
+            Update-QueueStatus; Set-Busy $false
+        }
+        Self-Step 'canais' {
+            $c = [pscustomobject]@{ Url = 'https://www.youtube.com/@teste/videos'; Nome = 'Canal de teste'; Mode = 'video'; Formato = 'Vídeo'; Arquivo = 'teste.txt'; Ultima = ''; UltimaIso = ''; Baixados = 0; Adicionado = '' }
+            $script:chans.Add($c); Save-Channels
+            $null = Get-ChannelFolder $c
+            if ((Normalize-ChannelUrl 'https://www.youtube.com/@abc') -ne 'https://www.youtube.com/@abc/videos') { throw 'Normalize-ChannelUrl' }
+            Handle-Chan @{ T = 'chan'; Op = 'check'; Results = @(@{ Url = $c.Url; Ok = $true; New = @(); Name = 'x' }) }
+            [void]$script:chans.Remove($c); Save-Channels
+        }
+        Self-Step 'backup' {
+            $f = Join-Path $env:TEMP 'harry-backup-teste.zip'
+            Save-Backup $f
+            Restore-Backup $f
+        }
+        Self-Step 'player' {
+            $ui.NavHistory.IsChecked = $true
+            $ui.HPlayerCard.Visibility = 'Visible'; $ui.HVideoBox.Visibility = 'Visible'
+            $ui.HPCloseBtn.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent)))
+        }
+        Self-Step 'relógio' { Ensure-Tray; $win.Hide(); Show-Main }
+        Self-Step 'novidades (montagem)' { if (@($Novidades.Keys)[0] -ne $AppVersion) { throw "a primeira versão em Novidades não é $AppVersion" } }
+        Self-Step 'status' { Handle-Msg @{ T = 'prog'; S = 'teste'; V = 50 }; Handle-Msg @{ T = 'log'; V = 'teste' } }
+        $out = Join-Path $env:TEMP 'harry-selftest.txt'
+        $script:selfLog.Add("TOTAL_FALHAS=$($script:selfFail)")
+        [IO.File]::WriteAllLines($out, $script:selfLog, [Text.Encoding]::UTF8)
+        Quit-App
+    })
+    $win.Add_ContentRendered({ $selfTimer.Start() })
+    $guard = New-Object System.Windows.Threading.DispatcherTimer
+    $guard.Interval = [TimeSpan]::FromSeconds(90)
+    $guard.Add_Tick({ $guard.Stop(); [IO.File]::AppendAllText((Join-Path $env:TEMP 'harry-selftest.txt'), "TEMPO ESGOTADO`r`n"); Quit-App })
+    $guard.Start()
+}
+
+if ($Tray -and -not $SelfTest) { Write-LogFile 'Aberto junto com o Windows (perto do relógio).' }
+else { $win.Show() }
+[System.Windows.Threading.Dispatcher]::Run()

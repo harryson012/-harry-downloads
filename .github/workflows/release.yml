@@ -2,15 +2,35 @@ name: Publicar versao
 
 on:
   push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
+  teste-windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Abrir o programa no Windows e testar cada parte
+        shell: powershell
+        run: |
+          $p = Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', "$PWD\HarryDownloads.ps1", '-SelfTest' -PassThru
+          if (-not $p.WaitForExit(240000)) { try { $p.Kill() } catch {}; Write-Host 'O programa travou durante o teste.'; exit 1 }
+          $f = Join-Path $env:TEMP 'harry-selftest.txt'
+          $e = Join-Path $env:LOCALAPPDATA 'HarryDownloads\erro-ao-abrir.txt'
+          $bad = $false
+          if (Test-Path $f) { Get-Content $f } else { Write-Host 'O teste não gerou resultado.'; $bad = $true }
+          if (Test-Path $e) { Write-Host '--- erro-ao-abrir.txt ---'; Get-Content $e; $bad = $true }
+          if ((Test-Path $f) -and -not (Select-String -Path $f -Pattern 'TOTAL_FALHAS=0' -Quiet)) { $bad = $true }
+          $log = Join-Path $env:LOCALAPPDATA 'HarryDownloads\logs\harry.log'
+          if (Test-Path $log) { Write-Host '--- harry.log ---'; Get-Content $log -Tail 40 }
+          if ($bad) { exit 1 }
+
   release:
     runs-on: ubuntu-latest
+    needs: teste-windows
     steps:
       - uses: actions/checkout@v4
 
@@ -60,7 +80,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
       - name: Montar zip e publicar
-        if: steps.ver.outputs.existe == '0'
+        if: steps.ver.outputs.existe == '0' && github.ref == 'refs/heads/main'
         run: |
           zip -q -r HarryDownloads.zip HarryDownloads.ps1 "Instalar Harry Downloads.bat" "Diagnosticar Harry Downloads.bat" HarryDownloads-icone.ico tutoriais
           gh release create "v${{ steps.ver.outputs.versao }}" HarryDownloads.zip \
