@@ -10,9 +10,12 @@
 param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest)
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.7.0'
+$AppVersion = '1.7.1'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.7.1' = @(
+        'Na escolha da cor do programa, cada opção agora mostra uma bolinha com a própria cor.'
+    )
     '1.7.0' = @(
         'Downloads ao mesmo tempo: a fila baixa até 3 itens de uma vez (escolha em Configurações).',
         'Canais seguidos: siga canais e playlists, e o programa baixa sozinho os vídeos novos.',
@@ -1952,12 +1955,14 @@ try {
               <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
                 <TextBlock Text="Cor do programa:" VerticalAlignment="Center" Margin="0,0,10,0"/>
                 <ComboBox x:Name="AccentBox" Width="200" Padding="8,6">
-                  <ComboBoxItem Content="🟣  Roxo"/>
-                  <ComboBoxItem Content="🔵  Azul"/>
-                  <ComboBoxItem Content="🟢  Verde"/>
-                  <ComboBoxItem Content="🔴  Vermelho"/>
-                  <ComboBoxItem Content="🟠  Laranja"/>
-                  <ComboBoxItem Content="🌸  Rosa"/>
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                      <StackPanel Orientation="Horizontal">
+                        <Ellipse Width="14" Height="14" Fill="{Binding Cor}" Margin="0,0,9,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding Nome}" VerticalAlignment="Center"/>
+                      </StackPanel>
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
                 </ComboBox>
               </StackPanel>
               <CheckBox x:Name="TrayChk" Content="Ao fechar a janela, continuar perto do relógio (e oferecer baixar os links que eu copiar)" Margin="0,14,0,0"/>
@@ -3911,6 +3916,8 @@ $ui.OrganizeChk.Add_Click({ $script:Cfg.Organize = [bool]$ui.OrganizeChk.IsCheck
 $ui.DupChk.IsChecked = [bool]$script:Cfg.DupCheck
 $ui.DupChk.Add_Click({ $script:Cfg.DupCheck = [bool]$ui.DupChk.IsChecked; Save-Config })
 $accKeys = @($Accents.Keys)
+$accNames = @{ roxo = 'Roxo'; azul = 'Azul'; verde = 'Verde'; vermelho = 'Vermelho'; laranja = 'Laranja'; rosa = 'Rosa' }
+$ui.AccentBox.ItemsSource = @($accKeys | ForEach-Object { [pscustomobject]@{ Nome = $accNames[$_]; Cor = $Accents[$_].Acc } })
 $ui.AccentBox.SelectedIndex = [Math]::Max(0, [array]::IndexOf($accKeys, "$($script:Cfg.Accent)"))
 $ui.AccentBox.Add_SelectionChanged({ $script:Cfg.Accent = $accKeys[[Math]::Max(0, $ui.AccentBox.SelectedIndex)]; Apply-Theme; Save-Config })
 $ui.TrayChk.IsChecked = [bool]$script:Cfg.TrayClose
@@ -4107,7 +4114,7 @@ if ($SelfTest) {
         $selfTimer.Stop()
         Self-Step 'menu' { foreach ($n in @('NavChannels', 'NavMovies', 'NavWatch', 'NavHistory', 'NavTutorials', 'NavSettings', 'NavDownload')) { $ui[$n].IsChecked = $true } }
         Self-Step 'cores e temas' { foreach ($t in @('light', 'dark')) { $script:Cfg.Theme = $t; foreach ($k in $Accents.Keys) { $script:Cfg.Accent = $k; Apply-Theme } }; $script:Cfg.Theme = 'auto'; $script:Cfg.Accent = 'roxo'; Apply-Theme }
-        Self-Step 'caixa de cor' { $ui.AccentBox.SelectedIndex = 2; $ui.AccentBox.SelectedIndex = 0 }
+        Self-Step 'caixa de cor' { if ($ui.AccentBox.Items.Count -ne 6) { throw 'faltam cores' }; if (-not $ui.AccentBox.Items[1].Cor) { throw 'cor sem valor' }; $ui.AccentBox.SelectedIndex = 2; $ui.AccentBox.SelectedIndex = 0 }
         Self-Step 'downloads ao mesmo tempo' { $ui.ParallelBox.SelectedIndex = 2; $ui.ParallelBox.SelectedIndex = 1 }
         Self-Step 'histórico' {
             $tmp = Join-Path $env:TEMP 'harry-teste.mp3'
