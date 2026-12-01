@@ -1,0 +1,287 @@
+# ---------- Enviar arquivos ----------
+$SentPath = Join-Path $AppDir 'enviados.json'
+$script:sendFiles = New-Object 'System.Collections.ObjectModel.ObservableCollection[object]'
+$script:sentList = New-Object 'System.Collections.ObjectModel.ObservableCollection[object]'
+$script:xsync = $null
+$ui.SendList.ItemsSource = $script:sendFiles
+$ui.SendHist.ItemsSource = $script:sentList
+function Get-PathSize([string]$pth) {
+    if (Test-Path -LiteralPath $pth -PathType Container) {
+        $m = Get-ChildItem -LiteralPath $pth -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum
+        return [double]$m.Sum
+    }
+    return [double](Get-Item -LiteralPath $pth).Length
+}
+function Update-SendTotal {
+    $n = $script:sendFiles.Count
+    if ($n -eq 0) { $ui.SendTotal.Text = 'Nenhum arquivo escolhido.'; return }
+    $tot = ($script:sendFiles | Measure-Object -Property Size -Sum).Sum
+    $extra = if ($n -gt 1 -or ($script:sendFiles | Where-Object { $_.Pasta })) { ' (vão juntos num arquivo .zip)' } else { '' }
+    $ui.SendTotal.Text = "$n item(ns) • $(Format-Size $tot) no total$extra"
+}
+function Add-SendPaths([string[]]$paths) {
+    foreach ($pth in $paths) {
+        if (-not $pth -or -not (Test-Path -LiteralPath $pth)) { continue }
+        if ($script:sendFiles | Where-Object { $_.Path -eq $pth }) { continue }
+        $pasta = Test-Path -LiteralPath $pth -PathType Container
+        $sz = Get-PathSize $pth
+        $icone = if ($pasta) { '📂' } else { '📄' }
+        $script:sendFiles.Add([pscustomobject]@{ Path = $pth; Pasta = $pasta; Size = $sz; Texto = "$icone  $([IO.Path]::GetFileName($pth.TrimEnd('\')))   ($(Format-Size $sz))" })
+    }
+    Update-SendTotal
+    $ui.SendResult.Visibility = 'Collapsed'
+}
+function Load-Sent {
+    $script:sentList.Clear()
+    try {
+        if (Test-Path -LiteralPath $SentPath) {
+            foreach ($x in @([IO.File]::ReadAllText($SentPath, [Text.Encoding]::UTF8) | ConvertFrom-Json)) { if ($x -and $x.Link) { $script:sentList.Add($x) } }
+        }
+    } catch {}
+}
+function Save-Sent {
+    try {
+        New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
+        [IO.File]::WriteAllText($SentPath, (ConvertTo-Json -InputObject @($script:sentList) -Depth 3), [Text.Encoding]::UTF8)
+    } catch {}
+}
+function Set-SendBusy([bool]$b) {
+    $script:sending = $b
+    $ui.SendBtn.IsEnabled = -not $b
+    $ui.SendAddFilesBtn.IsEnabled = -not $b; $ui.SendAddFolderBtn.IsEnabled = -not $b
+    $ui.SendRemoveBtn.IsEnabled = -not $b; $ui.SendClearBtn.IsEnabled = -not $b
+    $ui.SendCancelBtn.Visibility = if ($b) { 'Visible' } else { 'Collapsed' }
+    $ui.SendProgress.Visibility = if ($b) { 'Visible' } else { 'Collapsed' }
+}
+function Format-Eta([double]$sec) {
+    if ($sec -lt 0) { return '' }
+    if ($sec -lt 60) { return "$([int]$sec) s" }
+    if ($sec -lt 3600) { return "$([int]($sec / 60)) min" }
+    return ('{0:N1} h' -f ($sec / 3600))
+}
+function Handle-XProg($m) {
+    if ($m.V -lt 0) { $ui.SendProgress.IsIndeterminate = $true; $ui.SendStatus.Text = $m.S; return }
+    $ui.SendProgress.IsIndeterminate = $false
+    $ui.SendProgress.Value = $m.V
+    if ($m.Total) {
+        $txt = "$($m.S)  $([Math]::Round($m.V))% • $(Format-Size $m.Sent) de $(Format-Size $m.Total)"
+        if ($m.Speed -gt 0) { $txt += " • $(Format-Size $m.Speed)/s" }
+        $eta = Format-Eta $m.Eta
+        if ($eta -and $m.V -lt 100) { $txt += " • falta(m) cerca de $eta" }
+        if ($m.V -ge 100) { $txt = $m.S }
+        $ui.SendStatus.Text = $txt
+    } else { $ui.SendStatus.Text = $m.S }
+}
+function Get-SendExpiry([string]$time) {
+    switch ($time) {
+        '72h' { return (Get-Date).AddHours(72).ToString('dd/MM/yyyy HH:mm') }
+        '24h' { return (Get-Date).AddHours(24).ToString('dd/MM/yyyy HH:mm') }
+        '12h' { return (Get-Date).AddHours(12).ToString('dd/MM/yyyy HH:mm') }
+        '1h' { return (Get-Date).AddHours(1).ToString('dd/MM/yyyy HH:mm') }
+        default { return 'Sem prazo fixo' }
+    }
+}
+function Handle-XDone($m) {
+    Set-SendBusy $false
+    if (-not $m.Ok) {
+        $ui.SendStatus.Text = if ($m.Cancel) { 'Envio cancelado.' } else { "⚠  $($m.Msg)" }
+        if (-not $m.Cancel -and -not $win.IsActive) { Show-Toast 'Envio não concluído' "$($m.Msg)" }
+        return
+    }
+    $exp = Get-SendExpiry "$($m.Time)"
+    $item = [pscustomobject]@{ Data = (Get-Date).ToString('dd/MM/yyyy HH:mm'); Nome = "$($m.Name)"; Tamanho = (Format-Size $m.Size); Expira = $exp; Link = "$($m.Link)"; Mensagem = $ui.SendMsg.Text.Trim(); Servico = "$($m.Service)" }
+    $script:sentList.Insert(0, $item)
+    Save-Sent
+    $script:lastSent = $item
+    $ui.SendLink.Text = $item.Link
+    $ui.SendLinkInfo.Text = if ($exp -eq 'Sem prazo fixo') { "$($item.Nome) ($($item.Tamanho)). O link fica no ar enquanto as pessoas continuarem baixando; sai do ar se ficar muito tempo sem downloads." } else { "$($item.Nome) ($($item.Tamanho)). O link funciona até $exp." }
+    if ($m.Aviso) { $ui.SendLinkInfo.Text += "`n⚠  $($m.Aviso)" }
+    $ui.SendResult.Visibility = 'Visible'
+    $ui.SendStatus.Text = '✅  Enviado!'
+    try { [Windows.Clipboard]::SetText($item.Link); $ui.SendStatus.Text = '✅  Enviado! O link já foi copiado: é só colar (Ctrl+V) onde quiser.' } catch {}
+    $script:sendFiles.Clear(); Update-SendTotal
+    if (-not $win.IsActive) { Show-Toast 'Envio concluído' "O link de $($item.Nome) foi copiado." }
+}
+function Start-Transfer([string[]]$paths, [string]$service, [string]$time, [string]$zipName) {
+    $script:xsync = [hashtable]::Synchronized(@{ Queue = $sync.Queue; Cancel = $false; XReq = $null; Proc = $null; HasFF = $sync.HasFF })
+    Set-SendBusy $true
+    $ui.SendProgress.Value = 0
+    $ui.SendStatus.Text = 'Começando o envio...'
+    $ui.SendResult.Visibility = 'Collapsed'
+    Start-Bg $JobTransfer @{ sync = $script:xsync; Paths = $paths; Service = $service; Time = $time; ZipName = $zipName } 'xfer'
+}
+function Get-SendShareText($it) {
+    $t = ''
+    if ($it.Mensagem) { $t += "$($it.Mensagem)`n`n" }
+    $t += "Baixe aqui: $($it.Link)`n($($it.Nome), $($it.Tamanho)"
+    if ($it.Expira -and $it.Expira -ne 'Sem prazo fixo') { $t += "; disponível até $($it.Expira)" }
+    $t += ")`n`nEnviado com o Harry Downloads"
+    return $t
+}
+$ui.SendAddFilesBtn.Add_Click({
+    $dlg = New-Object Microsoft.Win32.OpenFileDialog
+    $dlg.Multiselect = $true
+    $dlg.Title = 'Escolha os arquivos para enviar'
+    if ($dlg.ShowDialog($win)) { Add-SendPaths $dlg.FileNames }
+})
+$ui.SendAddFolderBtn.Add_Click({
+    $fb = New-Object System.Windows.Forms.FolderBrowserDialog
+    $fb.Description = 'Escolha a pasta para enviar (ela vai inteira, num arquivo .zip)'
+    if ($fb.ShowDialog() -eq 'OK') { Add-SendPaths @($fb.SelectedPath) }
+})
+$ui.SendDrop.Add_DragOver({ param($s, $e) if ($e.Data.GetDataPresent([Windows.DataFormats]::FileDrop)) { $e.Effects = 'Copy' } else { $e.Effects = 'None' }; $e.Handled = $true })
+$ui.SendDrop.Add_Drop({ param($s, $e) if ($script:sending) { return }; $f = $e.Data.GetData([Windows.DataFormats]::FileDrop); if ($f) { Add-SendPaths ([string[]]$f) } })
+$ui.SendRemoveBtn.Add_Click({ $x = $ui.SendList.SelectedItem; if ($x) { [void]$script:sendFiles.Remove($x); Update-SendTotal } })
+$ui.SendClearBtn.Add_Click({ $script:sendFiles.Clear(); Update-SendTotal })
+$ui.SendBtn.Add_Click({
+    if ($script:sendFiles.Count -eq 0) { $ui.SendStatus.Text = 'Escolha primeiro os arquivos (ou arraste para o quadro acima).'; return }
+    $opt = @(@('gofile', ''), @('tempsh', '72h'), @('tmpfiles', '1h'))[[Math]::Max(0, [Math]::Min(2, $ui.SendTime.SelectedIndex))]
+    $tot = ($script:sendFiles | Measure-Object -Property Size -Sum).Sum
+    $lim = switch ($opt[0]) { 'tempsh' { 2GB } 'tmpfiles' { 100MB } default { 0 } }
+    if ($lim -and $tot -gt $lim) {
+        [void](Show-Msg "Os arquivos somam $(Format-Size $tot), mais que o limite dessa opção ($(Format-Size $lim)).`n`nEscolha a opção ""Sem prazo fixo"", que não tem limite de tamanho." 'Warning')
+        return
+    }
+    $nome = $ui.SendMsg.Text.Trim()
+    if ($nome.Length -gt 60) { $nome = $nome.Substring(0, 60) }
+    if (-not $nome) { $nome = 'Arquivos ' + (Get-Date).ToString('yyyy-MM-dd HHmm') }
+    Start-Transfer @($script:sendFiles | ForEach-Object { $_.Path }) $opt[0] $opt[1] $nome
+})
+$ui.SendCancelBtn.Add_Click({
+    if (-not $script:xsync) { return }
+    $script:xsync.Cancel = $true
+    $ui.SendStatus.Text = 'Cancelando...'
+    try { if ($script:xsync.XReq) { $script:xsync.XReq.Abort() } } catch {}
+    try { if ($script:xsync.Proc) { $script:xsync.Proc.Kill() } } catch {}
+})
+$ui.SendCopyBtn.Add_Click({ try { [Windows.Clipboard]::SetText($ui.SendLink.Text); $ui.SendStatus.Text = '📋  Link copiado.' } catch {} })
+$ui.SendOpenBtn.Add_Click({ if ($ui.SendLink.Text) { Start-Process $ui.SendLink.Text } })
+$ui.SendMailBtn.Add_Click({
+    $it = $script:lastSent; if (-not $it) { return }
+    $assunto = if ($it.Mensagem) { $it.Mensagem } else { "Arquivo para você: $($it.Nome)" }
+    $u = 'mailto:?subject=' + [Uri]::EscapeDataString($assunto) + '&body=' + [Uri]::EscapeDataString((Get-SendShareText $it))
+    try { Start-Process $u } catch { [void](Show-Msg 'Não encontrei um programa de e-mail neste computador. Use Copiar link e cole no seu e-mail.' 'Warning') }
+})
+$ui.SendWhatsBtn.Add_Click({
+    $it = $script:lastSent; if (-not $it) { return }
+    Start-Process ('https://wa.me/?text=' + [Uri]::EscapeDataString((Get-SendShareText $it)))
+})
+$ui.SendHCopyBtn.Add_Click({ $x = $ui.SendHist.SelectedItem; if ($x) { try { [Windows.Clipboard]::SetText("$($x.Link)"); $ui.SendStatus.Text = '📋  Link copiado.' } catch {} } })
+$ui.SendHOpenBtn.Add_Click({ $x = $ui.SendHist.SelectedItem; if ($x) { Start-Process "$($x.Link)" } })
+$ui.SendHist.Add_MouseDoubleClick({ $x = $ui.SendHist.SelectedItem; if ($x) { try { [Windows.Clipboard]::SetText("$($x.Link)"); $ui.SendStatus.Text = '📋  Link copiado.' } catch {} } })
+$ui.SendHRemoveBtn.Add_Click({ $x = $ui.SendHist.SelectedItem; if ($x) { [void]$script:sentList.Remove($x); Save-Sent } })
+Load-Sent
+
+# ---------- Relatar erro no GitHub ----------
+function Hide-Personal([string]$t) {
+    if ($env:USERPROFILE) { $t = $t.Replace($env:USERPROFILE, '%USERPROFILE%') }
+    if ($env:USERNAME) { $t = $t -replace [regex]::Escape($env:USERNAME), '<usuario>' }
+    if ($env:COMPUTERNAME) { $t = $t -replace [regex]::Escape($env:COMPUTERNAME), '<computador>' }
+    return $t
+}
+function Get-GitHubReportUrl {
+    $L = Get-ReportLines
+    $i = $L.IndexOf('--- Registro (últimas 500 linhas) ---')
+    $cab = if ($i -gt 0) { $L.GetRange(0, $i) } else { $L }
+    $reg = if ($i -gt 0) { @($L.GetRange($i + 1, $L.Count - $i - 1) | Select-Object -Last 40) } else { @() }
+    $txt = "**O que aconteceu:**`n(escreva aqui o que você estava fazendo e o que deu errado)`n`n**Detalhes técnicos (gerados pelo programa):**`n``````n" + (($cab | Where-Object { $_ -notmatch '^Pasta de downloads' }) -join "`n") + "`n--- Registro (últimas linhas) ---`n" + ($reg -join "`n") + "`n``````"
+    $txt = Hide-Personal $txt
+    # sem os endereços que a pessoa baixou
+    $txt = $txt -replace 'https?://[^\s''"<>]+', '<link>'
+    if ($txt.Length -gt 6000) { $txt = $txt.Substring(0, 6000) + "`n``````" }
+    $titulo = "Erro no Harry Downloads $AppVersion"
+    return "https://github.com/$($script:Cfg.GhRepo)/issues/new?title=" + [Uri]::EscapeDataString($titulo) + '&body=' + [Uri]::EscapeDataString($txt)
+}
+function Report-GitHub {
+    $ok = Show-Msg "Vou abrir o GitHub com um relato de erro já preenchido com os detalhes técnicos (sem seu nome de usuário, nome do computador nem os links que você baixou).`n`n1. Escreva no começo o que aconteceu.`n2. Confira o texto.`n3. Clique em ""Create"" (ou ""Submit new issue"").`n`nÉ preciso entrar numa conta gratuita do GitHub. Continuar?" 'Question' 'YesNo'
+    if ($ok -ne 'Yes') { return }
+    try { Start-Process (Get-GitHubReportUrl) } catch { [void](Show-Msg "Não consegui abrir o navegador: $($_.Exception.Message)" 'Warning') }
+}
+$ui.GhReportBtn.Add_Click({ Report-GitHub })
+$ui.GhReport2Btn.Add_Click({ Report-GitHub })
+
+# ---------- Usar no Canva ----------
+$CanvaOk = @('.jpg', '.jpeg', '.png', '.heic', '.webp', '.svg', '.gif', '.mp4', '.mov', '.webm', '.mkv', '.mpeg', '.mpg', '.mp3', '.m4a', '.wav', '.ogg', '.pdf')
+$JobConvert = @'
+try {
+    Ensure-Tools
+    if (-not (Test-Path -LiteralPath (Join-Path $Tools 'ffmpeg.exe'))) { throw 'O FFmpeg não está disponível.' }
+    Send @{ T = 'prog'; S = "Convertendo para o Canva: $([IO.Path]::GetFileName($Src))..."; V = -1 }
+    $a = if ($Kind -eq 'audio') { @('-y', '-i', $Src, '-vn', '-c:a', 'libmp3lame', '-b:a', '192k', $Dst) } else { @('-y', '-i', $Src, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', $Dst) }
+    $code = Run-Ffmpeg $a
+    if ($code -ne 0 -or -not (Test-Path -LiteralPath $Dst)) { throw 'Não consegui converter o arquivo.' }
+    Send @{ T = 'canva'; Ok = $true; File = $Dst }
+} catch { Send @{ T = 'canva'; Ok = $false; Msg = $_.Exception.Message } }
+'@
+function Open-InCanva([string]$f) {
+    try { Start-Process 'https://www.canva.com/' } catch {}
+    try { Start-Process explorer.exe -ArgumentList "/select,`"$f`"" } catch {}
+    try {
+        $col = New-Object System.Collections.Specialized.StringCollection
+        [void]$col.Add($f)
+        [Windows.Clipboard]::SetFileDropList($col)
+    } catch {}
+    $ui.StatusText.Text = "🎨  Canva aberto: arraste $([IO.Path]::GetFileName($f)) da pasta para a página do Canva (ou clique em Uploads)."
+    if (-not $script:Cfg.CanvaTip) {
+        $script:Cfg.CanvaTip = $true; try { Save-Config } catch {}
+        [void](Show-Msg "Abri o Canva no navegador e a pasta com o arquivo já selecionado.`n`nPara usar no seu design: arraste o arquivo da pasta para a página do Canva. Também dá para clicar em Uploads, no Canva, e escolher o arquivo.`n`n(Se você entrar no Canva pela primeira vez, faça o login antes.)")
+    }
+}
+function Use-InCanva($h) {
+    $f = "$($h.Arquivo)"
+    if (-not $f -or -not (Test-Path -LiteralPath $f)) { [void](Show-Msg 'Não encontrei o arquivo. Ele pode ter sido movido ou apagado.' 'Warning'); return }
+    $ext = [IO.Path]::GetExtension($f).ToLowerInvariant()
+    if ($ext -in $CanvaOk) { Open-InCanva $f; return }
+    $audio = @('.opus', '.flac', '.aac', '.wma', '.oga', '.m4b')
+    $kind = if ($ext -in $audio) { 'audio' } else { 'video' }
+    $novo = [IO.Path]::ChangeExtension($f, $(if ($kind -eq 'audio') { '.mp3' } else { '.mp4' }))
+    if (Test-Path -LiteralPath $novo) { Open-InCanva $novo; return }
+    if ((Show-Msg "O Canva não aceita arquivos $ext. Posso criar uma cópia em $([IO.Path]::GetExtension($novo).ToUpper().TrimStart('.')) ao lado do original e abrir no Canva. Continuar?" 'Question' 'YesNo') -ne 'Yes') { return }
+    $ui.HCanvaBtn.IsEnabled = $false
+    Start-Bg $JobConvert @{ Src = $f; Dst = $novo; Kind = $kind }
+}
+function Handle-Canva($m) {
+    $ui.HCanvaBtn.IsEnabled = $true
+    $ui.Progress.IsIndeterminate = $false
+    if ($m.Ok) { Open-InCanva $m.File } else { $ui.StatusText.Text = "⚠  $($m.Msg)"; [void](Show-Msg $m.Msg 'Warning') }
+}
+$ui.HCanvaBtn.Add_Click({ $h = Get-HistSel; if ($h) { Use-InCanva $h } })
+
+# ---------- Enviar arquivos: prévia ----------
+$JobThumb = @'
+try {
+    $out = Join-Path $env:TEMP ('harry-previa-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.jpg')
+    $code = Run-Ffmpeg @('-y', '-ss', '1', '-i', $Src, '-frames:v', '1', '-vf', 'scale=340:-2', $out)
+    if ($code -ne 0 -or -not (Test-Path -LiteralPath $out)) { $code = Run-Ffmpeg @('-y', '-i', $Src, '-frames:v', '1', '-vf', 'scale=340:-2', $out) }
+    Send @{ T = 'thumb'; Src = $Src; File = $(if (Test-Path -LiteralPath $out) { $out } else { '' }) }
+} catch { Send @{ T = 'thumb'; Src = $Src; File = '' } }
+'@
+function Set-SendThumbImage([string]$f) {
+    try {
+        $bi = New-Object System.Windows.Media.Imaging.BitmapImage
+        $bi.BeginInit()
+        $bi.CacheOption = 'OnLoad'
+        $bi.DecodePixelWidth = 340
+        $bi.UriSource = [Uri]$f
+        $bi.EndInit()
+        $bi.Freeze()
+        $ui.SendThumb.Source = $bi
+        $ui.SendThumbText.Text = ''
+    } catch { $ui.SendThumb.Source = $null; $ui.SendThumbText.Text = 'Sem prévia' }
+}
+function Update-SendThumb {
+    $x = $ui.SendList.SelectedItem
+    $ui.SendThumb.Source = $null
+    if (-not $x) { $ui.SendThumbText.Text = "Clique num item`npara ver a prévia"; return }
+    if ($x.Pasta) { $ui.SendThumbText.Text = "📂`nPasta"; return }
+    $ext = [IO.Path]::GetExtension($x.Path).ToLowerInvariant()
+    if ($ext -in @('.jpg', '.jpeg', '.png', '.bmp', '.gif', '.tif', '.tiff', '.ico', '.webp', '.heic')) { $ui.SendThumbText.Text = '...'; Set-SendThumbImage $x.Path; return }
+    if ($ext -in @('.mp4', '.mov', '.mkv', '.webm', '.avi', '.wmv', '.m4v', '.mpg', '.mpeg', '.flv') -and (Test-Path -LiteralPath (Join-Path $Tools 'ffmpeg.exe'))) {
+        $ui.SendThumbText.Text = 'Gerando prévia...'
+        Start-Bg $JobThumb @{ Src = $x.Path }
+        return
+    }
+    $ui.SendThumbText.Text = "📄`n$($ext.TrimStart('.').ToUpper())"
+}
+$ui.SendList.Add_SelectionChanged({ Update-SendThumb })
+

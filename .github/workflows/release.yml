@@ -172,6 +172,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Conferir se o programa bate com as partes em src/
+        run: python3 ferramentas/montar.py --verificar
+
       - name: Conferir o script (sintaxe do PowerShell e do XAML)
         shell: pwsh
         run: |

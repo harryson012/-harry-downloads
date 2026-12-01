@@ -22,18 +22,18 @@
   },
   {
    "t": 30.83,
-   "text": "Abrir arquivo abre no programa do Windows, e Mostrar na pasta abre a pasta com o arquivo já selecionado.",
-   "max": 9.02
+   "text": "Abrir arquivo abre no programa do Windows. Usar no Canva abre o Canva com o arquivo pronto para arrastar para o seu design. E Mostrar na pasta abre a pasta com o arquivo já selecionado.",
+   "max": 15.5
   },
   {
-   "t": 40.0,
+   "t": 46.48,
    "text": "Baixar de novo coloca o mesmo link na fila, com o mesmo formato. É útil se você apagou o arquivo.",
    "max": 8.46
   },
   {
-   "t": 48.61,
+   "t": 55.09,
    "text": "Remover do histórico e Limpar histórico apagam só a lista. Os arquivos baixados continuam no computador.",
-   "max": 10.31
+   "max": 10.29
   }
  ]
 }

@@ -1,0 +1,265 @@
+# ---------- Início ----------
+$ui.UpdateText.Text = "Versão instalada: $AppVersion. O programa procura versões novas pela internet e se atualiza sozinho."
+$script:updateChecked = $false
+$win.Add_ContentRendered({
+    if (-not $script:openMs) { $script:openMs = $script:t0.ElapsedMilliseconds; Write-LogFile "Janela aberta em $($script:openMs) ms." }
+    if ($script:updateChecked) { return }
+    $script:updateChecked = $true
+    try { Ensure-Tutorials } catch {}
+    try { Load-Tutorials } catch {}
+    try { [void](Offer-Update) } catch {}
+    try {
+        if ($script:Cfg.LastSeen -ne $AppVersion) {
+            $show = $script:hadConfig -and ((-not $script:Cfg.LastSeen) -or ([version]$script:Cfg.LastSeen -lt [version]$AppVersion))
+            $prev = $script:Cfg.LastSeen
+            $script:Cfg.LastSeen = $AppVersion
+            Save-Config
+            if ($show) { Show-Novidades $(if ($prev) { $prev } else { '1.5.7' }) }
+        }
+    } catch {}
+})
+$ui.AboutText.Text = "Harry Downloads $AppVersion`nBaixa vídeos e músicas do YouTube, Instagram, TikTok, Twitter/X, Facebook, SoundCloud, Twitch, Vimeo e Spotify, e filmes livres do Internet Archive e da Blender.`nThis product uses the TMDB API but is not endorsed or certified by TMDB. Disponibilidade em streaming: JustWatch.`nUse apenas para conteúdo que você tem o direito de baixar."
+Update-FolderUi
+Apply-Theme
+$win.Add_SourceInitialized({ Set-TitleBarDark $script:isDark })
+Load-History
+$ui.OsKeyBox.Text = $script:Os.ApiKey
+$ui.TmdbKeyBox.Text = $script:Tmdb
+$ui.OsUserBox.Text = $script:Os.User
+$ui.OsPassBox.Password = $script:Os.Pass
+Update-UrlUi
+Set-Busy $true
+$ui.Progress.IsIndeterminate = $true
+$ui.StatusText.Text = 'Preparando as ferramentas (na primeira vez pode levar alguns minutos)...'
+$denoLast = [datetime]::MinValue
+try { if ($script:Cfg.DenoUpd) { $denoLast = [datetime]::Parse($script:Cfg.DenoUpd) } } catch {}
+if (-not $SelfTest) { Start-Bg $JobTools @{ Deno = (((Get-Date) - $denoLast).TotalDays -ge 7) } 'tools' }
+Load-Channels
+if ($script:Cfg.TrayClose -or $Tray) { try { Ensure-Tray } catch {} }
+$timer.Start()
+$ui.UrlBox.Focus() | Out-Null
+
+if ($SelfTest) {
+    # Teste automático (usado na publicação): abre a janela, usa cada parte e fecha
+    $script:selfLog = New-Object System.Collections.Generic.List[string]
+    $script:selfFail = 0
+    function Self-Step([string]$name, [scriptblock]$code) {
+        try {
+            $ErrorActionPreference = 'Stop'
+            & $code
+            $script:selfLog.Add("OK    $name")
+        } catch {
+            $script:selfFail++
+            $script:selfLog.Add("FALHA $name :: $($_.Exception.Message) :: linha $($_.InvocationInfo.ScriptLineNumber)")
+        }
+    }
+    $selfTimer = New-Object System.Windows.Threading.DispatcherTimer
+    $selfTimer.Interval = [TimeSpan]::FromSeconds(4)
+    $selfTimer.Add_Tick({
+        $selfTimer.Stop()
+        Self-Step 'menu' { foreach ($n in @('NavChannels', 'NavMovies', 'NavWatch', 'NavHistory', 'NavTutorials', 'NavSettings', 'NavDownload')) { $ui[$n].IsChecked = $true } }
+        Self-Step 'cores e temas' { foreach ($t in @('light', 'dark')) { $script:Cfg.Theme = $t; foreach ($k in $Accents.Keys) { $script:Cfg.Accent = $k; Apply-Theme } }; $script:Cfg.Theme = 'auto'; $script:Cfg.Accent = 'roxo'; Apply-Theme }
+        Self-Step 'caixa de cor' { if ($ui.AccentBox.Items.Count -ne 6) { throw 'faltam cores' }; if (-not $ui.AccentBox.Items[1].Cor) { throw 'cor sem valor' }; $ui.AccentBox.SelectedIndex = 2; $ui.AccentBox.SelectedIndex = 0 }
+        Self-Step 'downloads ao mesmo tempo' { $ui.ParallelBox.SelectedIndex = 2; $ui.ParallelBox.SelectedIndex = 1 }
+        Self-Step 'histórico' {
+            $tmp = Join-Path $env:TEMP 'harry-teste.mp3'
+            [IO.File]::WriteAllBytes($tmp, [byte[]](1..10))
+            Add-History 'Música de teste' 'MP3 • 192 kbps' 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' $tmp $env:TEMP 'mp3' '' '192'
+            $ui.HistSearch.Text = 'teste'
+            if (@([System.Windows.Data.CollectionViewSource]::GetDefaultView($script:hist)).Count -lt 1) { throw 'a busca escondeu o item' }
+            $ui.HistSearch.Text = 'zzzz'
+            if (@([System.Windows.Data.CollectionViewSource]::GetDefaultView($script:hist)).Count -ne 0) { throw 'a busca não filtrou' }
+            $ui.HistSearch.Text = ''
+            foreach ($i in 0..3) { $ui.HistFilter.SelectedIndex = $i }
+            $ui.HistFilter.SelectedIndex = 0
+        }
+        Self-Step 'repetidos' {
+            if (-not (Find-Dup 'https://youtu.be/dQw4w9WgXcQ' 'mp3')) { throw 'não achou o repetido' }
+            if (Find-Dup 'https://youtu.be/dQw4w9WgXcQ' 'video') { throw 'achou repetido no formato errado' }
+        }
+        Self-Step 'fila' {
+            $it = New-QItem 'https://vimeo.com/76979871' 'video' '720' '192' $false $false $null $null $null 'teste'
+            $null = Get-ItemOut $it
+            $script:queue.Add($it); $ui.QueueCard.Visibility = 'Visible'
+            if (-not (In-Queue 'https://vimeo.com/76979871' 'video')) { throw 'In-Queue falhou' }
+            [void]$script:queue.Remove($it)
+            Update-QueueStatus; Set-Busy $false
+        }
+        Self-Step 'canais' {
+            $c = [pscustomobject]@{ Url = 'https://www.youtube.com/@teste/videos'; Nome = 'Canal de teste'; Mode = 'video'; Formato = 'Vídeo'; Arquivo = 'teste.txt'; Ultima = ''; UltimaIso = ''; Baixados = 0; Adicionado = '' }
+            $script:chans.Add($c); Save-Channels
+            $null = Get-ChannelFolder $c
+            if ((Normalize-ChannelUrl 'https://www.youtube.com/@abc') -ne 'https://www.youtube.com/@abc/videos') { throw 'Normalize-ChannelUrl' }
+            Handle-Chan @{ T = 'chan'; Op = 'check'; Results = @(@{ Url = $c.Url; Ok = $true; New = @(); Name = 'x' }) }
+            [void]$script:chans.Remove($c); Save-Channels
+        }
+        Self-Step 'backup' {
+            $f = Join-Path $env:TEMP 'harry-backup-teste.zip'
+            Save-Backup $f
+            Restore-Backup $f
+        }
+        Self-Step 'player' {
+            $ui.NavHistory.IsChecked = $true
+            $ui.HPlayerCard.Visibility = 'Visible'; $ui.HVideoBox.Visibility = 'Visible'
+            $ui.HPCloseBtn.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent)))
+        }
+        Self-Step 'relógio' { Ensure-Tray; Hide-ToTray; if ($win.IsVisible) { throw 'a janela não foi escondida' }; Show-Main }
+        Self-Step 'baixar pelo relógio' {
+            Quick-Download 'https://vimeo.com/76979871' 'video'
+            $q = @($script:queue | Where-Object { $_.Url -eq 'https://vimeo.com/76979871' })
+            if ($q.Count -ne 1) { throw 'o link não entrou na fila' }
+            [void]$script:queue.Remove($q[0])
+            $script:trayClip = 'x'; Set-Clipboard -Value 'https://www.tiktok.com/@a/video/1' -ErrorAction SilentlyContinue
+        }
+        Self-Step 'abrir com o Windows' { Set-Autostart $true; if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Startup')) "$AppName.lnk"))) { throw 'atalho não criado' }; Set-Autostart $false }
+        Self-Step 'enviar arquivos (tela)' {
+            $ui.NavSend.IsChecked = $true
+            $d = Join-Path $env:TEMP 'harry-envio-teste'
+            New-Item -ItemType Directory -Force -Path $d | Out-Null
+            [IO.File]::WriteAllText((Join-Path $d 'a.txt'), 'teste A')
+            [IO.File]::WriteAllText((Join-Path $d 'b.txt'), 'teste B')
+            Add-SendPaths @((Join-Path $d 'a.txt'), $d)
+            if ($script:sendFiles.Count -ne 2) { throw 'os itens não entraram na lista' }
+            if ($ui.SendTotal.Text -notmatch '2 item') { throw "total errado: $($ui.SendTotal.Text)" }
+            $ui.SendList.SelectedIndex = 0
+            $ui.SendRemoveBtn.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent)))
+            if ($script:sendFiles.Count -ne 1) { throw 'remover não funcionou' }
+            Handle-XProg @{ T = 'xprog'; V = 40; Sent = 400; Total = 1000; Speed = 100; Eta = 6; S = 'Enviando...' }
+            Handle-XDone @{ T = 'xdone'; Ok = $true; Link = 'https://exemplo.com/d/teste'; Name = 'teste.zip'; Size = 1234; Service = 'Gofile'; Time = '' }
+            if ($ui.SendResult.Visibility -ne 'Visible') { throw 'o resultado não apareceu' }
+            if ($script:sentList.Count -lt 1) { throw 'não entrou na lista de enviados' }
+            $null = Get-SendShareText $script:lastSent
+            [void]$script:sentList.Remove($script:lastSent); Save-Sent
+            $ui.SendClearBtn.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent)))
+        }
+        Self-Step 'canva' {
+            $f = Join-Path $env:TEMP 'harry-canva-teste.mp3'
+            [IO.File]::WriteAllBytes($f, [byte[]](1..20))
+            $script:Cfg.CanvaTip = $true
+            $h = [pscustomobject]@{ Arquivo = $f; Titulo = 't' }
+            $script:canvaOpened = $null
+            function Open-InCanva([string]$x) { $script:canvaOpened = $x }
+            Use-InCanva $h
+            if ($script:canvaOpened -ne $f) { throw 'não abriu o Canva para MP3' }
+            Remove-Item Function:\Open-InCanva
+        }
+        Self-Step 'prévia do envio' {
+            $ui.NavSend.IsChecked = $true
+            $img = Join-Path $env:TEMP 'harry-previa-teste.png'
+            $bmp = New-Object System.Windows.Media.Imaging.RenderTargetBitmap(60, 40, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+            $enc = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
+            $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($bmp))
+            $fs = [IO.File]::Create($img); $enc.Save($fs); $fs.Dispose()
+            Add-SendPaths @($img)
+            $ui.SendList.SelectedIndex = 0
+            if (-not $ui.SendThumb.Source) { throw 'a prévia da imagem não apareceu' }
+            $script:sendFiles.Clear(); Update-SendTotal
+        }
+        Self-Step 'relato no GitHub' {
+            $u = Get-GitHubReportUrl
+            if ($u -notmatch '^https://github\.com/.+/issues/new\?title=') { throw "endereço errado: $u" }
+            if ($env:USERNAME -and $u.Contains([Uri]::EscapeDataString($env:USERNAME))) { throw 'o nome do usuário apareceu no relato' }
+        }
+        Self-Step 'tempo de abertura' { $script:selfLog.Add("INFO  janela aberta em $($script:openMs) ms") }
+        Self-Step 'fotos da tela' {
+            $dir = Join-Path $env:TEMP 'harry-capturas'
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            $paineis = @(@('NavDownload', '1-baixar'), @('NavMovies', '2-filmes'), @('NavChannels', '3-canais'), @('NavSend', '4-enviar'), @('NavWatch', '5-onde-assistir'), @('NavHistory', '6-historico'), @('NavTutorials', '7-tutoriais'), @('NavSettings', '8-configuracoes'))
+            foreach ($tema in @('light', 'dark')) {
+                $script:Cfg.Theme = $tema; Apply-Theme
+                foreach ($pn in $paineis) {
+                    $ui[$pn[0]].IsChecked = $true
+                    $win.Dispatcher.Invoke([Action]{}, [System.Windows.Threading.DispatcherPriority]::ApplicationIdle)
+                    $el = $win.Content
+                    $w = [int]$el.ActualWidth; $hh = [int]$el.ActualHeight
+                    $rtb = New-Object System.Windows.Media.Imaging.RenderTargetBitmap($w, $hh, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+                    $dv = New-Object System.Windows.Media.DrawingVisual
+                    $dc = $dv.RenderOpen()
+                    $ret = New-Object System.Windows.Rect(0, 0, $w, $hh)
+                    $dc.DrawRectangle($win.Background, $null, $ret)
+                    $dc.DrawRectangle((New-Object System.Windows.Media.VisualBrush($el)), $null, $ret)
+                    $dc.Close()
+                    $rtb.Render($dv)
+                    $enc = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
+                    $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($rtb))
+                    $fs = [IO.File]::Create((Join-Path $dir "$($pn[1])-$tema.png")); $enc.Save($fs); $fs.Dispose()
+                }
+            }
+            $script:Cfg.Theme = 'auto'; Apply-Theme; $ui.NavDownload.IsChecked = $true
+            $script:selfLog.Add("INFO  fotos da tela: $((Get-ChildItem $dir -Filter *.png).Count)")
+        }
+        Self-Step 'novidades (montagem)' { if (@($Novidades.Keys)[0] -ne $AppVersion) { throw "a primeira versão em Novidades não é $AppVersion" } }
+        Self-Step 'status' { Handle-Msg @{ T = 'prog'; S = 'teste'; V = 50 }; Handle-Msg @{ T = 'log'; V = 'teste' } }
+        $out = Join-Path $env:TEMP 'harry-selftest.txt'
+        if ($env:HARRY_NETTEST -eq '1') {
+            # Teste de download de verdade: 3 itens na fila, 3 ao mesmo tempo
+            $script:Out = Join-Path $env:TEMP 'harry-downloads-teste'
+            $script:netOut = $out
+            $script:Cfg.Parallel = 3; $script:Cfg.Organize = $true
+            Start-Bg $JobTools @{ Deno = $false } 'tools'
+            foreach ($t in @(@('https://download.samplelib.com/mp4/sample-5s.mp4', 'video'), @('https://download.samplelib.com/mp4/sample-5s.mp4', 'mp3'), @('https://download.samplelib.com/mp4/sample-10s.mp4', 'm4a'))) {
+                Add-QueueItem (New-QItem $t[0] $t[1] '720' '192' $false $false $null $null $null "teste $($t[1])")
+            }
+            $script:netStart = Get-Date
+            $script:netTimer = New-Object System.Windows.Threading.DispatcherTimer
+            $script:netTimer.Interval = [TimeSpan]::FromSeconds(3)
+            $script:netTimer.Add_Tick({
+                $left = @($script:queue | Where-Object { $_.State -in @('pending', 'running') }).Count
+                if ($left -gt 0 -and ((Get-Date) - $script:netStart).TotalMinutes -lt 8) { return }
+                # depois dos downloads: envia o MP3 baixado pelos dois serviços de envio
+                if (-not $script:netX) { $script:netX = @(@('gofile', '', ''), @('gofile', '', 'deno-nome'), @('gofile', '', 'bloq'), @('gofile', '', 'bloq2')); $script:netXi = 0 }
+                if ($script:sending -and ((Get-Date) - $script:netStart).TotalMinutes -lt 12) { return }
+                if ($script:netXi -gt 0) { $script:selfLog.Add("ENVIO $($script:netX[$script:netXi - 1][0]) $($script:netX[$script:netXi - 1][2]): $($ui.SendStatus.Text) | link: $(if ($ui.SendResult.Visibility -eq 'Visible') { $ui.SendLink.Text } else { '-' })") }
+                if ($script:netXi -lt $script:netX.Count) {
+                    $mp3 = Get-ChildItem -LiteralPath $script:Out -Recurse -Filter '*.mp3' -File | Select-Object -First 1
+                    if ($mp3) {
+                        $o = $script:netX[$script:netXi]; $script:netXi++
+                        $ui.SendResult.Visibility = 'Collapsed'
+                        $env:HARRY_FORCE_DENO = if ($o[2] -like 'deno*') { '1' } else { '' }
+                        $env:HARRY_FAIL_HOSTS = switch ($o[2]) { 'bloq' { 'upload.gofile.io' } 'bloq2' { 'upload.gofile.io,temp.sh' } default { '' } }
+                        $arq = $mp3.FullName
+                        if ($o[2] -eq 'deno-nome') { $d = Join-Path $env:TEMP 'Músicas, ção'; New-Item -ItemType Directory -Force -Path $d | Out-Null; $arq = Join-Path $d 'Olá, canção (teste) ção.mp3'; Copy-Item -LiteralPath $mp3.FullName -Destination $arq -Force }
+                        Start-Transfer @($arq) $o[0] $o[1] 'teste'
+                        return
+                    }
+                }
+                $script:netTimer.Stop()
+                foreach ($q in $script:queue) { $script:selfLog.Add("DOWNLOAD $($q.State) | $($q.Kind) | $($q.Title) | $($q.Status)") }
+                if (Test-Path -LiteralPath $script:Out) { Get-ChildItem -LiteralPath $script:Out -Recurse -File | ForEach-Object { $script:selfLog.Add("ARQUIVO $($_.FullName.Substring($script:Out.Length)) ($($_.Length) bytes)") } }
+                $script:selfLog.Add('--- detalhes ---')
+                foreach ($l in ($ui.LogBox.Text -split "`r?`n" | Select-Object -Last 60)) { $script:selfLog.Add($l) }
+                $script:selfLog.Add("TOTAL_FALHAS=$($script:selfFail)")
+                [IO.File]::WriteAllLines($script:netOut, $script:selfLog, [Text.Encoding]::UTF8)
+                Quit-App
+            })
+            $script:netTimer.Start()
+            $guard.Stop()
+            return
+        }
+        $script:selfLog.Add("TOTAL_FALHAS=$($script:selfFail)")
+        [IO.File]::WriteAllLines($out, $script:selfLog, [Text.Encoding]::UTF8)
+        Quit-App
+    })
+    $win.Add_ContentRendered({
+        if ($env:HARRY_OPENTIME -eq '1') { [IO.File]::WriteAllText((Join-Path $env:TEMP 'harry-abertura.txt'), "$($script:openMs)"); Quit-App; return }
+        $selfTimer.Start()
+    })
+    $guard = New-Object System.Windows.Threading.DispatcherTimer
+    $guard.Interval = [TimeSpan]::FromSeconds(90)
+    $guard.Add_Tick({ $guard.Stop(); [IO.File]::AppendAllText((Join-Path $env:TEMP 'harry-selftest.txt'), "TEMPO ESGOTADO`r`n"); Quit-App })
+    $guard.Start()
+}
+
+# Rede de segurança: um erro em algum botão não fecha o programa, só fica registrado
+$win.Dispatcher.Add_UnhandledException({
+    param($s, $e)
+    $ex = $e.Exception
+    $txt = "$($ex.Message)"
+    try { if ($ex.ErrorRecord) { $txt += " (linha $($ex.ErrorRecord.InvocationInfo.ScriptLineNumber))" } } catch {}
+    Write-LogFile "Erro inesperado: $txt"
+    try { Add-Log "Erro inesperado: $txt" } catch {}
+    $e.Handled = $true
+})
+if ($Tray -and -not $SelfTest) { Write-LogFile 'Aberto junto com o Windows (perto do relógio).' }
+else { $win.Show() }
+[System.Windows.Threading.Dispatcher]::Run()

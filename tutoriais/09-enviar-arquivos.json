@@ -12,28 +12,28 @@
   },
   {
    "t": 11.45,
-   "text": "Arraste os arquivos ou as pastas para o quadro, ou clique em Adicionar arquivos. Pode escolher vários: eles vão juntos num arquivo zip.",
-   "max": 11.5
+   "text": "Arraste os arquivos ou as pastas para o quadro, ou clique em Adicionar arquivos. Pode escolher vários: eles vão juntos num arquivo zip. Clicando num item, aparece a prévia ao lado.",
+   "max": 15.1
   },
   {
-   "t": 23.1,
-   "text": "Se quiser, escreva uma mensagem para quem vai receber. Depois escolha por quanto tempo o link fica disponível: sem prazo fixo e sem limite de tamanho, ou de uma hora a três dias, com até um giga.",
-   "max": 16.3
+   "t": 26.7,
+   "text": "Se quiser, escreva uma mensagem para quem vai receber. Depois escolha por quanto tempo o link fica disponível: sem prazo fixo e sem limite de tamanho, três dias com até dois gigas, ou uma hora com até cem megas.",
+   "max": 17.58
   },
   {
-   "t": 39.55,
+   "t": 44.43,
    "text": "Clique em Enviar e gerar o link. A barra mostra quanto já foi enviado, a velocidade e quanto tempo falta.",
    "max": 9.1
   },
   {
-   "t": 48.8,
+   "t": 53.68,
    "text": "Pronto! O link já fica copiado: é só colar onde quiser. Os botões ao lado mandam o link por e-mail ou pelo WhatsApp, junto com a sua mensagem.",
    "max": 12.06
   },
   {
-   "t": 61.01,
+   "t": 65.89,
    "text": "Todos os envios ficam na lista de enviados, para você copiar o link de novo quando precisar. Lembre: qualquer pessoa com o link consegue baixar, então não envie documentos sigilosos.",
-   "max": 16.74
+   "max": 16.76
   }
  ]
 }
