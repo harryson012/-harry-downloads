@@ -9,7 +9,7 @@
 param([switch]$Install, [switch]$Diagnose)
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.5.6'
+$AppVersion = '1.5.7'
 $AppDir     = Join-Path $env:LOCALAPPDATA 'HarryDownloads'
 $Tools      = Join-Path $AppDir 'ferramentas'
 $ConfigPath = Join-Path $AppDir 'config.json'
@@ -1225,9 +1225,9 @@ try {
         <TextBlock x:Name="ToolsStatus" DockPanel.Dock="Bottom" Margin="26,0,20,22" Foreground="#8E88AD" FontSize="12" TextWrapping="Wrap" Text="● Preparando ferramentas..."/>
         <StackPanel>
           <RadioButton x:Name="NavDownload" Style="{StaticResource NavBtn}" IsChecked="True" Content="⬇   Baixar vídeos e músicas"/>
-          <RadioButton x:Name="NavHistory" Style="{StaticResource NavBtn}" Content="🕘   Histórico"/>
           <RadioButton x:Name="NavMovies" Style="{StaticResource NavBtn}" Content="🎬   Filmes e séries livres"/>
           <RadioButton x:Name="NavWatch" Style="{StaticResource NavBtn}" Content="📺   Onde assistir"/>
+          <RadioButton x:Name="NavHistory" Style="{StaticResource NavBtn}" Content="🕘   Histórico"/>
           <RadioButton x:Name="NavTutorials" Style="{StaticResource NavBtn}" Content="▶   Tutoriais"/>
           <RadioButton x:Name="NavSettings" Style="{StaticResource NavBtn}" Content="⚙   Configurações"/>
         </StackPanel>
@@ -1685,10 +1685,9 @@ try {
           <Border Style="{StaticResource Card}" Margin="0,14,0,0">
             <StackPanel>
               <TextBlock Text="🌐  Atualização pela internet (GitHub)" Style="{StaticResource Label}"/>
-              <TextBlock Style="{StaticResource Sub}" Text="Coloque aqui o endereço do repositório do Harry Downloads no GitHub (por exemplo: seu-usuario/harry-downloads). Ao abrir, o programa verifica se há uma versão nova publicada lá e se atualiza sozinho, sem você precisar baixar o .zip."/>
+              <TextBlock Style="{StaticResource Sub}" Text="O programa verifica se há uma versão nova publicada no GitHub e se atualiza sozinho, sem você precisar baixar o .zip."/>
               <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                <TextBox x:Name="GhRepoBox" Style="{StaticResource Input}" Width="360"/>
-                <Button x:Name="GhSaveBtn" Style="{StaticResource PrimaryBtn}" Content="Salvar" Margin="10,0,0,0"/>
+                <Button x:Name="GhSaveBtn" Style="{StaticResource PrimaryBtn}" Content="🔄  Verificar atualizações agora"/>
               </StackPanel>
               <TextBlock x:Name="GhSaved" Margin="0,8,0,0" Foreground="#2E9E5B" FontWeight="SemiBold" TextWrapping="Wrap"/>
               <CheckBox x:Name="AutoUpdChk" Content="Instalar as atualizações sozinho, sem perguntar (só quando nada estiver baixando)" Margin="0,10,0,0"/>
@@ -1777,7 +1776,6 @@ try {
         if ($cfgFile.Theme) { $script:Cfg.Theme = "$($cfgFile.Theme)" }
         if ($null -ne $cfgFile.Notify) { $script:Cfg.Notify = [bool]$cfgFile.Notify }
         if ($null -ne $cfgFile.ClipWatch) { $script:Cfg.ClipWatch = [bool]$cfgFile.ClipWatch }
-        if ($cfgFile.GhRepo) { $script:Cfg.GhRepo = "$($cfgFile.GhRepo)" }
         if ($null -ne $cfgFile.AutoUpd) { $script:Cfg.AutoUpd = [bool]$cfgFile.AutoUpd }
         if ($cfgFile.OsUser) { $script:Os.User = "$($cfgFile.OsUser)" }
         if ($cfgFile.OsPass) {
@@ -1896,7 +1894,7 @@ $TutMeta = @(
     @{ File = '04-historico.mp4'; Title = '4. Histórico'; Desc = 'Abrir, achar na pasta e baixar de novo o que você já baixou.'; Dur = '0:43' },
     @{ File = '05-filmes-e-series-livres.mp4'; Title = '5. Filmes e séries livres'; Desc = 'Buscar, baixar o .torrent ou o vídeo, e a legenda em português.'; Dur = '1:13' },
     @{ File = '06-onde-assistir.mp4'; Title = '6. Onde assistir'; Desc = 'Em quais serviços um filme, série ou anime está no Brasil.'; Dur = '0:40' },
-    @{ File = '07-configuracoes-e-atualizacoes.mp4'; Title = '7. Configurações e atualizações'; Desc = 'Pasta, tema escuro, avisos, GitHub, relatório de erro e atualizações.'; Dur = '1:17' }
+    @{ File = '07-configuracoes-e-atualizacoes.mp4'; Title = '7. Configurações e atualizações'; Desc = 'Pasta, tema escuro, avisos, GitHub, relatório de erro e atualizações.'; Dur = '1:21' }
 )
 function Get-TutDir {
     foreach ($d in @((Join-Path $AppDir 'tutoriais'), (Join-Path $PSScriptRoot 'tutoriais'))) {
@@ -2372,6 +2370,7 @@ function Pick-PlaylistItems {
 # ---------- Atualização pelo GitHub ----------
 $script:ghChecked = $false
 function Handle-Gh($m) {
+    if ($m.Manual) { $ui.GhSaved.Text = '' }
     if (-not $m.Ok) {
         if ($m.Manual) { [void](Show-Msg "Não consegui verificar o GitHub: $($m.Msg)" 'Warning') }
         else { Write-LogFile "GitHub: $($m.Msg)" }
@@ -2903,7 +2902,6 @@ $ui.SetReportBtn.Add_Click({ try { Make-Report } catch { [void](Show-Msg "Não c
 $ui.ThemeBox.SelectedIndex = switch ($script:Cfg.Theme) { 'light' { 1 } 'dark' { 2 } default { 0 } }
 $ui.NotifyChk.IsChecked = [bool]$script:Cfg.Notify
 $ui.ClipWatchChk.IsChecked = [bool]$script:Cfg.ClipWatch
-$ui.GhRepoBox.Text = $script:Cfg.GhRepo
 $ui.ThemeBox.Add_SelectionChanged({
     $script:Cfg.Theme = @('auto', 'light', 'dark')[[Math]::Max(0, $ui.ThemeBox.SelectedIndex)]
     Apply-Theme; Save-Config
@@ -2919,14 +2917,9 @@ $ghTimer.Interval = [TimeSpan]::FromHours(3)
 $ghTimer.Add_Tick({ if ($script:Cfg.GhRepo -and -not $script:ghBusy) { Start-Bg $JobGhCheck @{ Repo = $script:Cfg.GhRepo; Manual = $false } } })
 $ghTimer.Start()
 $ui.GhSaveBtn.Add_Click({
-    $r = $ui.GhRepoBox.Text.Trim()
-    $mm = [regex]::Match($r, '(?:github\.com/)?([\w.-]+)/([\w.-]+?)(?:\.git)?/?$')
-    if ($r -and -not $mm.Success) { [void](Show-Msg 'Use o formato usuario/repositorio (por exemplo: harry/harry-downloads).' 'Warning'); return }
-    $script:Cfg.GhRepo = if ($r) { "$($mm.Groups[1].Value)/$($mm.Groups[2].Value)" } else { '' }
-    $ui.GhRepoBox.Text = $script:Cfg.GhRepo
-    Save-Config
-    if ($script:Cfg.GhRepo) { $ui.GhSaved.Text = '✔ Salvo. Verificando o repositório...'; Start-Bg $JobGhCheck @{ Repo = $script:Cfg.GhRepo; Manual = $true } }
-    else { $ui.GhSaved.Text = '✔ Atualização pela internet desligada.' }
+    if ($script:ghBusy) { $ui.GhSaved.Text = 'Já estou verificando...'; return }
+    $ui.GhSaved.Text = 'Verificando se há versão nova...'
+    Start-Bg $JobGhCheck @{ Repo = $script:Cfg.GhRepo; Manual = $true }
 })
 
 # Detectar link copiado
@@ -3071,7 +3064,7 @@ $ui.OsSaveBtn.Add_Click({
 $ui.CheckUpdateBtn.Add_Click({
     if (Offer-Update) { return }
     if ($script:Cfg.GhRepo) { Start-Bg $JobGhCheck @{ Repo = $script:Cfg.GhRepo; Manual = $true } }
-    else { [void](Show-Msg "Nenhuma versão nova encontrada nas pastas Downloads e Área de Trabalho.`n`nVocê está usando a versão $AppVersion.`n`nDica: em Configurações > Atualização pela internet, você pode ligar a atualização automática pelo GitHub.") }
+    else { [void](Show-Msg "Nenhuma versão nova encontrada nas pastas Downloads e Área de Trabalho.`n`nVocê está usando a versão $AppVersion.`n`nDica: em Configurações > Atualização pela internet, você pode verificar as versões publicadas no GitHub.") }
 })
 $ui.UpdateFileBtn.Add_Click({
     $dlg = New-Object Microsoft.Win32.OpenFileDialog

@@ -27,18 +27,18 @@
   },
   {
    "t": 36.48,
-   "text": "Em Atualização pela internet, coloque o endereço do seu repositório no GitHub e clique em Salvar. A partir daí, o programa se atualiza sozinho.",
-   "max": 12.14
+   "text": "Em Atualização pela internet, você não precisa configurar nada: o programa procura versões novas sozinho e se atualiza. Se quiser conferir na hora, clique em Verificar atualizações agora.",
+   "max": 15.66
   },
   {
-   "t": 48.77,
+   "t": 52.29,
    "text": "Se acontecer algum erro, clique em Gerar relatório de erro. Ele salva um arquivo na Área de Trabalho para você enviar ao suporte, sem senhas nem chaves.",
    "max": 12.86
   },
   {
-   "t": 61.78,
+   "t": 65.3,
    "text": "Sem o GitHub, também é fácil: baixe o arquivo Harry Downloads ponto zip novo para a pasta Downloads e abra o programa. Ele encontra a versão nova e pergunta se pode atualizar.",
-   "max": 15.97
+   "max": 15.98
   }
  ]
 }
