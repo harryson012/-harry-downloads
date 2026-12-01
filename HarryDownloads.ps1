@@ -2278,6 +2278,7 @@ function Update-FolderUi {
     $ui.SetFolderText.Text = $script:Out
 }
 function Show-Msg([string]$text, [string]$icon = 'Information', [string]$buttons = 'OK') {
+    if ($SelfTest) { try { $script:selfLog.Add("MENSAGEM: $($text -replace '\s+', ' ')") } catch {}; return 'OK' }
     return [System.Windows.MessageBox]::Show($win, $text, $AppName, $buttons, $icon)
 }
 $LogDir = Join-Path $AppDir 'logs'
