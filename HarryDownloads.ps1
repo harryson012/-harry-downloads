@@ -10,9 +10,13 @@
 param([switch]$Install, [switch]$Diagnose)
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.6.1'
+$AppVersion = '1.6.2'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.6.2' = @(
+        'Configurações mais simples: as ferramentas se atualizam sozinhas e as chaves de legendas e de Onde assistir já vêm prontas, então esses campos saíram da tela.',
+        'O nome Harry Downloads aparece inteiro no menu da esquerda.'
+    )
     '1.6.1' = @(
         'No modo escuro, os ícones e os nomes dos formatos (Vídeo, MP3 e M4A) agora aparecem em branco.'
     )
@@ -416,7 +420,7 @@ function Get-YtJson([string[]]$a) {
 
 # Legenda em português pelo OpenSubtitles.com (API oficial)
 function Get-OSPortuguese($os, [string]$title, [string]$year, [string]$imdb, [string]$destBase) {
-    if (-not $os -or -not $os.ApiKey) { throw 'Para buscar legendas no OpenSubtitles, coloque sua chave de API gratuita em Configurações.' }
+    if (-not $os -or -not $os.ApiKey) { throw 'A busca de legendas no OpenSubtitles não está disponível no momento.' }
     $base = 'https://api.opensubtitles.com/api/v1'
     $h = @{ 'Api-Key' = "$($os.ApiKey)".Trim(); 'User-Agent' = 'Harry Downloads v1.0'; 'Accept' = 'application/json' }
     if ($os.User -and $os.Pass) {
@@ -449,7 +453,7 @@ function Get-OSPortuguese($os, [string]$title, [string]$year, [string]$imdb, [st
     try {
         $dl = Invoke-RestMethod -UseBasicParsing -Method Post -Uri "$base/download" -Headers $h -ContentType 'application/json' -Body (@{ file_id = $fid } | ConvertTo-Json)
     } catch {
-        throw "O OpenSubtitles recusou o download ($($_.Exception.Message)). Pode ser o limite diário: entre com seu usuário e senha em Configurações para aumentar o limite."
+        throw "O OpenSubtitles recusou o download ($($_.Exception.Message)). Pode ser o limite diário de downloads de legendas: tente de novo amanhã."
     }
     if (-not $dl.link) { throw 'O OpenSubtitles não enviou o link da legenda.' }
     $ext = [IO.Path]::GetExtension("$($dl.file_name)")
@@ -540,7 +544,7 @@ function Get-SpotifyPastedTracks([string[]]$ids) {
 }
 
 function Invoke-Spotify([string]$Url, [string]$Out, [string]$Bitrate) {
-    if (-not $sync.HasFF) { throw 'Para o Spotify é preciso do FFmpeg. Vá em Configurações e clique em "Atualizar ferramentas".' }
+    if (-not $sync.HasFF) { throw 'Para o Spotify é preciso do FFmpeg. Feche e abra o Harry Downloads de novo (com internet) para ele baixar o FFmpeg.' }
     $rxTrack = '(?:open\.spotify\.com/(?:intl-[\w-]+/)?track/|spotify:track:)([A-Za-z0-9]{22})'
     $ids = @([regex]::Matches($Url, $rxTrack) | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
 
@@ -667,8 +671,8 @@ try {
     if ($site -eq 'Spotify') {
         $ok = Invoke-Spotify -Url $Url -Out (Join-Path $Out 'Spotify') -Bitrate $Bitrate
     } else {
-        if ($Mode -eq 'mp3' -and -not $sync.HasFF) { throw 'O FFmpeg não está disponível, então não dá para gerar MP3. Escolha M4A ou clique em "Atualizar ferramentas" nas Configurações.' }
-        if (($ClipStart -or $ClipEnd) -and -not $sync.HasFF) { throw 'Para baixar só um trecho é preciso do FFmpeg. Clique em Configurações > Atualizar ferramentas.' }
+        if ($Mode -eq 'mp3' -and -not $sync.HasFF) { throw 'O FFmpeg não está disponível, então não dá para gerar MP3. Escolha M4A, ou feche e abra o programa de novo (com internet) para ele baixar o FFmpeg.' }
+        if (($ClipStart -or $ClipEnd) -and -not $sync.HasFF) { throw 'Para baixar só um trecho é preciso do FFmpeg. Feche e abra o programa de novo (com internet) para ele baixar o FFmpeg.' }
         $F = ''
         if ($Quality -and -not $social) { $F = "[height<=$Quality]" }
         if ($Mode -eq 'video') {
@@ -736,7 +740,7 @@ try {
     } elseif ($social) {
         Done @{ Ok = $false; Msg = "O $site não liberou o download.`n`nEntre na sua conta pelo navegador (de preferência o Firefox), feche o navegador e tente de novo. Posts de contas privadas só funcionam se você segue o perfil." }
     } else {
-        Done @{ Ok = $false; Msg = "Não foi possível baixar.`n`nConfira se o link está certo e se o conteúdo é público. Se continuar, clique em Configurações > Atualizar ferramentas." }
+        Done @{ Ok = $false; Msg = "Não foi possível baixar.`n`nConfira se o link está certo e se o conteúdo é público. Se continuar, feche e abra o programa de novo: ele atualiza as ferramentas sozinho ao abrir." }
     }
 } catch {
     Done @{ Ok = $false; Msg = $_.Exception.Message }
@@ -901,7 +905,7 @@ try {
     # Sem legenda no acervo: busca uma em português no OpenSubtitles
     function Try-PtSub {
         if ($temSub) { return '' }
-        if (-not $OS -or -not $OS.ApiKey) { return "`n`nDica: configure o OpenSubtitles em Configurações para baixar legendas em português automaticamente." }
+        if (-not $OS -or -not $OS.ApiKey) { return '' }
         try {
             Status 'Procurando legenda em português no OpenSubtitles...' -1
             $f = Get-OSPortuguese $OS $Det.Title $Det.Year $Det.Imdb (Join-Path $dir $base)
@@ -935,7 +939,7 @@ try {
         $extra = Try-PtSub
         Send @{ T = 'done'; Ok = $true; Msg = 'Arquivo .torrent salvo.' + $extra; Folder = $dir; OpenFile = $dest }
     } elseif ($What -eq 'subs' -and -not $temSub) {
-        if (-not $OS -or -not $OS.ApiKey) { throw "Este título não tem legenda no acervo.`n`nPara buscar uma em português no OpenSubtitles, crie uma chave de API gratuita e coloque-a em Configurações." }
+        if (-not $OS -or -not $OS.ApiKey) { throw "Este título não tem legenda no acervo.`n`nA busca de legendas no OpenSubtitles não está disponível no momento." }
         Status 'Procurando legenda em português no OpenSubtitles...' -1
         $f = Get-OSPortuguese $OS $Det.Title $Det.Year $Det.Imdb (Join-Path $dir $base)
         Send @{ T = 'done'; Ok = $true; Msg = "Legenda em português baixada do OpenSubtitles:`n$([IO.Path]::GetFileName($f))"; Folder = $dir }
@@ -966,7 +970,7 @@ $JobNarrate = @'
 function NS([string]$t) { Send @{ T = 'narrprog'; S = $t } }
 try {
     Ensure-Tools
-    if (-not $sync.HasFF) { throw 'O FFmpeg é necessário para montar a narração. Clique em Configurações > Atualizar ferramentas.' }
+    if (-not $sync.HasFF) { throw 'O FFmpeg é necessário para montar a narração. Feche e abra o programa de novo (com internet) para ele baixar o FFmpeg.' }
     $tts = New-Tts
     if (-not $tts) { Send @{ T = 'narr'; Ok = $false; NoVoice = $true }; return }
     $tmp = Join-Path $env:TEMP 'HarryNarracao'
@@ -1037,7 +1041,7 @@ try {
     Send @{ T = 'wresults'; Items = $items }
 } catch {
     $e = $_.Exception.Message
-    if ($e -eq 'NOKEY') { $e = 'Para ver aqui dentro, coloque sua chave gratuita do TMDB em Configurações. Enquanto isso, use o botão "Abrir no JustWatch".' }
+    if ($e -eq 'NOKEY') { $e = 'O serviço de Onde assistir não respondeu agora. Use o botão "Abrir no JustWatch".' }
     Send @{ T = 'wresults'; Items = @(); Error = $e }
 }
 '@
@@ -1290,9 +1294,9 @@ try {
     <Border Background="#1B1730">
       <DockPanel>
         <StackPanel DockPanel.Dock="Top" Margin="26,28,20,26">
-          <TextBlock FontSize="24" FontWeight="Bold" Foreground="White">
-            <Run Text="Harry"/><Run Text=" Downloads" Foreground="#A08BFF"/>
-          </TextBlock>
+          <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left">
+            <TextBlock FontSize="24" FontWeight="Bold" Foreground="White" TextWrapping="NoWrap"><Run Text="Harry"/><Run Text="&#160;Downloads" Foreground="#A08BFF"/></TextBlock>
+          </Viewbox>
           <TextBlock Text="Vídeos, músicas e filmes livres" Foreground="#8E88AD" FontSize="12" Margin="0,4,0,0"/>
         </StackPanel>
         <TextBlock x:Name="ToolsStatus" DockPanel.Dock="Bottom" Margin="26,0,20,22" Foreground="#8E88AD" FontSize="12" TextWrapping="Wrap" Text="● Preparando ferramentas..."/>
@@ -1691,14 +1695,14 @@ try {
               <Button x:Name="SetFolderBtn" Style="{StaticResource SecondaryBtn}" Content="Alterar pasta" HorizontalAlignment="Left" Margin="0,10,0,0"/>
             </StackPanel>
           </Border>
-          <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+          <Border Style="{StaticResource Card}" Margin="0,14,0,0" Visibility="Collapsed">
             <StackPanel>
               <TextBlock Text="🔄  Ferramentas" Style="{StaticResource Label}"/>
               <TextBlock Style="{StaticResource Sub}" Text="O Harry Downloads usa o yt-dlp, o Deno e o FFmpeg (gratuitos e de código aberto). Eles são baixados sozinhos e atualizados ao abrir o programa. Se os downloads começarem a falhar, clique abaixo."/>
               <Button x:Name="UpdateToolsBtn" Style="{StaticResource SecondaryBtn}" Content="Atualizar ferramentas agora" HorizontalAlignment="Left" Margin="0,10,0,0"/>
             </StackPanel>
           </Border>
-          <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+          <Border Style="{StaticResource Card}" Margin="0,14,0,0" Visibility="Collapsed">
             <StackPanel>
               <TextBlock Text="💬  Legendas em português (OpenSubtitles)" Style="{StaticResource Label}"/>
               <TextBlock Style="{StaticResource Sub}" Text="Quando um filme não tiver legenda no acervo, o Harry Downloads busca uma em português no OpenSubtitles.com e baixa junto. Para isso é preciso uma chave de API gratuita: crie uma conta no site, abra a página de API (consumers) e crie uma chave. Usuário e senha são opcionais, mas aumentam o limite diário de downloads."/>
@@ -1717,7 +1721,7 @@ try {
               </StackPanel>
             </StackPanel>
           </Border>
-          <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+          <Border Style="{StaticResource Card}" Margin="0,14,0,0" Visibility="Collapsed">
             <StackPanel>
               <TextBlock Text="📺  Onde assistir (TMDB)" Style="{StaticResource Label}"/>
               <TextBlock Style="{StaticResource Sub}" Text="Para a seção Onde assistir mostrar os serviços aqui dentro, é preciso uma chave gratuita do TMDB (The Movie Database): crie uma conta no site, abra Configurações > API e copie a 'Chave da API' ou o 'Token de leitura'. Sem a chave, o botão Abrir no JustWatch continua funcionando."/>
@@ -1837,7 +1841,7 @@ function Get-DefaultOut {
     return (Join-Path $dl 'Harry Downloads')
 }
 $script:Out = Get-DefaultOut
-# Chaves de API já configuradas (podem ser trocadas em Configurações)
+# Chaves de API já configuradas (fixas no programa)
 $script:Os = @{ ApiKey = 'MyLHkXVWHCq9VXVhYF8XUADYnCXGbiqY'; User = ''; Pass = '' }
 $script:Tmdb = '1485bfd80bb152ed6521227ffee9d682'
 $script:Cfg = @{ Theme = 'auto'; Notify = $true; ClipWatch = $true; GhRepo = 'harryson012/-harry-downloads'; AutoUpd = $true
@@ -1847,8 +1851,6 @@ try {
     if (Test-Path -LiteralPath $ConfigPath) {
         $cfgFile = Get-Content -LiteralPath $ConfigPath -Raw | ConvertFrom-Json
         if ($cfgFile.Out) { $script:Out = $cfgFile.Out }
-        if ($cfgFile.OsApiKey) { $script:Os.ApiKey = "$($cfgFile.OsApiKey)" }
-        if ($cfgFile.Tmdb) { $script:Tmdb = "$($cfgFile.Tmdb)" }
         if ($cfgFile.Theme) { $script:Cfg.Theme = "$($cfgFile.Theme)" }
         if ($null -ne $cfgFile.Notify) { $script:Cfg.Notify = [bool]$cfgFile.Notify }
         if ($null -ne $cfgFile.ClipWatch) { $script:Cfg.ClipWatch = [bool]$cfgFile.ClipWatch }
@@ -1971,7 +1973,7 @@ $TutMeta = @(
     @{ File = '04-historico.mp4'; Title = '4. Histórico'; Desc = 'Abrir, achar na pasta e baixar de novo o que você já baixou.'; Dur = '0:43' },
     @{ File = '05-filmes-e-series-livres.mp4'; Title = '5. Filmes e séries livres'; Desc = 'Buscar, baixar o .torrent ou o vídeo, e a legenda em português.'; Dur = '1:13' },
     @{ File = '06-onde-assistir.mp4'; Title = '6. Onde assistir'; Desc = 'Em quais serviços um filme, série ou anime está no Brasil.'; Dur = '0:40' },
-    @{ File = '07-configuracoes-e-atualizacoes.mp4'; Title = '7. Configurações e atualizações'; Desc = 'Pasta, tema escuro, avisos, GitHub, relatório de erro e atualizações.'; Dur = '1:21' }
+    @{ File = '07-configuracoes-e-atualizacoes.mp4'; Title = '7. Configurações e atualizações'; Desc = 'Pasta, tema escuro, avisos, atualizações e relatório de erro.'; Dur = '1:14' }
 )
 function Get-TutDir {
     foreach ($d in @((Join-Path $AppDir 'tutoriais'), (Join-Path $PSScriptRoot 'tutoriais'))) {
@@ -2588,7 +2590,7 @@ function Handle-Msg($m) {
                 if ($script:Cfg.GhRepo -and -not $script:ghChecked) { $script:ghChecked = $true; Start-Bg $JobGhCheck @{ Repo = $script:Cfg.GhRepo; Manual = $false } }
             } else {
                 $ui.StatusText.Text = 'Não consegui preparar as ferramentas. Verifique a internet.'
-                $ui.ToolsStatus.Text = '● Sem ferramentas: verifique a internet e clique em Configurações > Atualizar'
+                $ui.ToolsStatus.Text = '● Sem ferramentas: verifique a internet e abra o programa de novo'
                 $ui.ToolsStatus.Foreground = '#FF9B9B'
                 Add-Log "Erro: $($m.Msg)"
             }

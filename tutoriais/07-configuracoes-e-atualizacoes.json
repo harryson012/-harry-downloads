@@ -17,28 +17,23 @@
   },
   {
    "t": 15.5,
-   "text": "Se os downloads começarem a falhar, clique em Atualizar ferramentas agora.",
-   "max": 6.62
-  },
-  {
-   "t": 22.27,
    "text": "Em Tema, você escolhe o visual claro, o escuro, ou o automático, que segue o tema do Windows. Logo abaixo, você liga ou desliga os avisos e a detecção de link copiado.",
    "max": 14.06
   },
   {
-   "t": 36.48,
+   "t": 29.71,
    "text": "Em Atualização pela internet, você não precisa configurar nada: o programa procura versões novas sozinho e se atualiza. Se quiser conferir na hora, clique em Verificar atualizações agora.",
    "max": 15.66
   },
   {
-   "t": 52.29,
+   "t": 45.52,
    "text": "Se acontecer algum erro, clique em Gerar relatório de erro. Ele salva um arquivo na Área de Trabalho para você enviar ao suporte, sem senhas nem chaves.",
    "max": 12.86
   },
   {
-   "t": 65.3,
+   "t": 58.53,
    "text": "Sem o GitHub, também é fácil: baixe o arquivo Harry Downloads ponto zip novo para a pasta Downloads e abra o programa. Ele encontra a versão nova e pergunta se pode atualizar.",
-   "max": 15.98
+   "max": 15.99
   }
  ]
 }
