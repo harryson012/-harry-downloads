@@ -152,6 +152,8 @@ jobs:
           gh release create "v${{ steps.ver.outputs.versao }}" HarryDownloads.zip HarryDownloads-Instalador.exe \
             --title "Harry Downloads ${{ steps.ver.outputs.versao }}" \
             --notes-file notas.md
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: Anexar o instalador a uma versao ja publicada
         if: steps.ver.outputs.existe == '1' && github.ref == 'refs/heads/main'
