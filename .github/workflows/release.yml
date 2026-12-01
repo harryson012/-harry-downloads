@@ -132,11 +132,31 @@ jobs:
           if ($procs.Count -eq 0) { throw 'O programa não abriu' }
 
       - uses: actions/upload-artifact@v4
+        id: artefato
         with:
           name: instalador
           path: |
             saida/HarryDownloads-Instalador.exe
             saida/Harry Downloads.exe
+
+      # Assinatura digital gratuita (SignPath Foundation). Fica desligada até o projeto ser aprovado
+      # e as variáveis SIGNPATH_ORGANIZATION_ID / segredo SIGNPATH_API_TOKEN serem criados no GitHub.
+      - name: Assinar (SignPath)
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'harry-downloads' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          github-artifact-id: ${{ steps.artefato.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: assinado
+      - uses: actions/upload-artifact@v4
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        with:
+          name: instalador-assinado
+          path: assinado/
 
   release:
     runs-on: ubuntu-latest
@@ -192,6 +212,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: instalador
+
+      - uses: actions/download-artifact@v4
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        with:
+          name: instalador-assinado
 
       - name: Montar zip e publicar
         if: steps.ver.outputs.existe == '0' && github.ref == 'refs/heads/main'
