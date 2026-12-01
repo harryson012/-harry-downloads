@@ -10,9 +10,12 @@
 param([switch]$Install, [switch]$Diagnose)
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.6.0'
+$AppVersion = '1.6.1'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.6.1' = @(
+        'No modo escuro, os ícones e os nomes dos formatos (Vídeo, MP3 e M4A) agora aparecem em branco.'
+    )
     '1.6.0' = @(
         'Agora baixa também do TikTok, Facebook, SoundCloud, Twitch e Vimeo.',
         'As músicas (MP3 e M4A) vêm com capa quadrada, artista, título, álbum e número da faixa.',
@@ -1218,6 +1221,7 @@ try {
     </Style>
     <Style x:Key="CardOption" TargetType="RadioButton">
       <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
       <Setter Property="GroupName" Value="fmt"/>
       <Setter Property="Template">
         <Setter.Value>
