@@ -76,6 +76,8 @@ jobs:
           Write-Host "Código de saída: $($p.ExitCode)"
           $app = Join-Path $env:LOCALAPPDATA 'HarryDownloads'
           Get-ChildItem $app | Format-Table Name, Length
+          $li = Join-Path $app 'logs\instalacao.txt'
+          if (Test-Path $li) { Get-Content $li }
           Start-Sleep -Seconds 8
           $procs = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*HarryDownloads.ps1*' })
           Write-Host "Programa aberto depois da instalação: $($procs.Count -gt 0)"

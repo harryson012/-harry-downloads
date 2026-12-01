@@ -84,6 +84,7 @@ static class HarryLauncher {
 function Build-Launcher {
     $exe = Join-Path $AppDir 'Harry Downloads.exe'
     $ico = Join-Path $AppDir 'HarryDownloads.ico'
+    $msgs = @()
     try {
         $cp = New-Object System.CodeDom.Compiler.CompilerParameters
         $cp.GenerateExecutable = $true
@@ -97,9 +98,27 @@ function Build-Launcher {
         $prov = New-Object Microsoft.CSharp.CSharpCodeProvider
         $res = $prov.CompileAssemblyFromSource($cp, $LauncherCode)
         if ($res.Errors.HasErrors) {
-            foreach ($er in $res.Errors) { Write-Host "  Aviso: $($er.ErrorText)" }
+            foreach ($er in $res.Errors) { $msgs += "CodeDom: $($er.ErrorText)"; Write-Host "  Aviso: $($er.ErrorText)" }
         }
-    } catch { Write-Host "  Aviso: nao consegui criar o executavel ($($_.Exception.Message))." }
+    } catch { $msgs += "CodeDom: $($_.Exception.Message)"; Write-Host "  Aviso: nao consegui criar o executavel ($($_.Exception.Message))." }
+    if (-not (Test-Path -LiteralPath $exe)) {
+        # Plano B: o compilador do .NET Framework que vem no Windows
+        try {
+            $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+            if (-not (Test-Path -LiteralPath $csc)) { $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
+            $src = Join-Path $env:TEMP 'HarryLauncher.cs'
+            [IO.File]::WriteAllText($src, $LauncherCode)
+            $a = @('/nologo', '/target:winexe', '/optimize+', "/out:$exe", '/r:System.Windows.Forms.dll')
+            if (Test-Path -LiteralPath $ico) { $a += "/win32icon:$ico" }
+            $out = & $csc @a $src 2>&1
+            if ($LASTEXITCODE -ne 0) { $msgs += "csc: $($out -join ' ')" }
+        } catch { $msgs += "csc: $($_.Exception.Message)" }
+    }
+    try {
+        New-Item -ItemType Directory -Force -Path (Join-Path $AppDir 'logs') | Out-Null
+        $st = if (Test-Path -LiteralPath $exe) { 'criado' } else { 'NAO criado' }
+        [IO.File]::WriteAllLines((Join-Path $AppDir 'logs\instalacao.txt'), [string[]](@("$(Get-Date) Harry Downloads.exe $st") + $msgs))
+    } catch {}
     if (Test-Path -LiteralPath $exe) { return $exe }
     return $null
 }
