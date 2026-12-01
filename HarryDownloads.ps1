@@ -10,9 +10,13 @@
 param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest)
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.7.6'
+$AppVersion = '1.8.0'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.8.0' = @(
+        'Nova aba Enviar arquivos: mande arquivos e pastas grandes para qualquer pessoa, como no WeTransfer. O programa envia para a internet e te dá um link para compartilhar.',
+        'O link pode ser copiado, enviado por e-mail ou pelo WhatsApp, e os envios ficam guardados na lista de enviados.'
+    )
     '1.7.6' = @(
         'Corrigido o erro "Acesso negado" ao abrir o programa depois de instalar ou atualizar: se o Windows ou o antivírus bloquear o atalho, o programa abre de outro jeito e refaz o atalho.'
     )
@@ -893,6 +897,130 @@ try {
 }
 '@
 
+$JobTransfer = @'
+# Envia um arquivo (ou várias coisas compactadas num .zip) e devolve o link
+function Send-Multipart([string]$url, [hashtable]$fields, [string]$fileField, [string]$path, [string]$label) {
+    $boundary = '----HarryDownloads' + [guid]::NewGuid().ToString('N')
+    $enc = New-Object System.Text.UTF8Encoding($false)
+    $sb = New-Object System.Text.StringBuilder
+    foreach ($k in $fields.Keys) { [void]$sb.Append("--$boundary`r`nContent-Disposition: form-data; name=`"$k`"`r`n`r`n$($fields[$k])`r`n") }
+    $name = ([IO.Path]::GetFileName($path)) -replace '["\r\n]', ''
+    [void]$sb.Append("--$boundary`r`nContent-Disposition: form-data; name=`"$fileField`"; filename=`"$name`"`r`nContent-Type: application/octet-stream`r`n`r`n")
+    $head = $enc.GetBytes($sb.ToString())
+    $tail = $enc.GetBytes("`r`n--$boundary--`r`n")
+    $len = (Get-Item -LiteralPath $path).Length
+    [Net.ServicePointManager]::Expect100Continue = $false
+    $req = [Net.HttpWebRequest]::Create($url)
+    $req.Method = 'POST'
+    $req.ContentType = "multipart/form-data; boundary=$boundary"
+    $req.ContentLength = $head.Length + $len + $tail.Length
+    $req.AllowWriteStreamBuffering = $false
+    $req.SendChunked = $false
+    $req.Timeout = [int]::MaxValue
+    $req.ReadWriteTimeout = 15 * 60 * 1000
+    $req.UserAgent = 'HarryDownloads'
+    $sync.XReq = $req
+    $rs = $req.GetRequestStream()
+    $fs = [IO.File]::OpenRead($path)
+    try {
+        $rs.Write($head, 0, $head.Length)
+        $buf = New-Object byte[] (1MB)
+        $sent = [long]0
+        $t0 = [Diagnostics.Stopwatch]::StartNew()
+        $last = -1
+        while (($n = $fs.Read($buf, 0, $buf.Length)) -gt 0) {
+            if ($sync.Cancel) { $req.Abort(); throw 'Envio cancelado.' }
+            $rs.Write($buf, 0, $n)
+            $sent += $n
+            $ms = $t0.ElapsedMilliseconds
+            if ($ms - $last -ge 400 -or $sent -eq $len) {
+                $last = $ms
+                $pct = [Math]::Round(100.0 * $sent / [Math]::Max(1, $len), 1)
+                $vel = if ($ms -gt 0) { $sent / ($ms / 1000.0) } else { 0 }
+                $resta = if ($vel -gt 0) { ($len - $sent) / $vel } else { -1 }
+                Send @{ T = 'xprog'; V = $pct; Sent = $sent; Total = $len; Speed = $vel; Eta = $resta; S = $label }
+            }
+        }
+        $rs.Write($tail, 0, $tail.Length)
+    } finally { $fs.Dispose(); try { $rs.Dispose() } catch {} }
+    Send @{ T = 'xprog'; V = 100; Sent = $len; Total = $len; Speed = 0; Eta = 0; S = 'Finalizando... (o serviço está processando o arquivo)' }
+    $resp = $req.GetResponse()
+    try {
+        $sr = New-Object IO.StreamReader($resp.GetResponseStream(), [Text.Encoding]::UTF8)
+        return $sr.ReadToEnd()
+    } finally { $resp.Close() }
+}
+$tmpZip = $null
+try {
+    $paths = @($Paths | Where-Object { $_ -and (Test-Path -LiteralPath $_) })
+    if ($paths.Count -eq 0) { throw 'Nenhum arquivo encontrado. Eles podem ter sido movidos ou apagados.' }
+    $bloqueados = @('.exe', '.scr', '.cpl', '.jar', '.doc', '.docx', '.bat', '.cmd', '.msi', '.ps1', '.vbs', '.js')
+    $precisaZip = $paths.Count -gt 1 -or (Test-Path -LiteralPath $paths[0] -PathType Container)
+    if (-not $precisaZip -and $Service -eq 'litterbox' -and ([IO.Path]::GetExtension($paths[0]).ToLowerInvariant() -in $bloqueados)) { $precisaZip = $true }
+    $arquivo = $paths[0]
+    if ($precisaZip) {
+        Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+        $nomeZip = if ($ZipName) { $ZipName } elseif ($paths.Count -eq 1) { [IO.Path]::GetFileName($paths[0].TrimEnd('\')) } else { 'Arquivos' }
+        $nomeZip = ($nomeZip -replace '[\\/:*?"<>|]', '').Trim()
+        if (-not $nomeZip) { $nomeZip = 'Arquivos' }
+        $dir = Join-Path $env:TEMP ('HarryEnvio_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        $tmpZip = Join-Path $dir "$nomeZip.zip"
+        $todos = @()
+        foreach ($pth in $paths) {
+            if (Test-Path -LiteralPath $pth -PathType Container) {
+                $base = Split-Path -Parent ($pth.TrimEnd('\'))
+                foreach ($f in Get-ChildItem -LiteralPath $pth -Recurse -File -Force -ErrorAction SilentlyContinue) { $todos += ,@($f.FullName, $f.FullName.Substring($base.Length).TrimStart('\')) }
+            } else { $todos += ,@($pth, [IO.Path]::GetFileName($pth)) }
+        }
+        $zip = [IO.Compression.ZipFile]::Open($tmpZip, 'Create')
+        try {
+            $i = 0
+            $usados = @{}
+            foreach ($t in $todos) {
+                if ($sync.Cancel) { throw 'Envio cancelado.' }
+                $i++
+                $nome = $t[1] -replace '\\', '/'
+                $k = $nome.ToLowerInvariant(); $c = 2
+                while ($usados.ContainsKey($k)) { $nome = [IO.Path]::GetFileNameWithoutExtension($t[1]) + " ($c)" + [IO.Path]::GetExtension($t[1]); $k = $nome.ToLowerInvariant(); $c++ }
+                $usados[$k] = $true
+                Send @{ T = 'xprog'; V = -1; S = "Juntando os arquivos num .zip ($i de $($todos.Count))..." }
+                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $t[0], $nome, [IO.Compression.CompressionLevel]::Fastest)
+            }
+        } finally { $zip.Dispose() }
+        $arquivo = $tmpZip
+    }
+    $tam = (Get-Item -LiteralPath $arquivo).Length
+    if ($Service -eq 'litterbox' -and $tam -gt 1GB) { throw 'Para links de 1 hora a 3 dias, o limite é 1 GB. Escolha a opção "Sem prazo fixo", que não tem limite de tamanho.' }
+    $label = "Enviando $([IO.Path]::GetFileName($arquivo))..."
+    $link = $null; $servico = ''
+    if ($Service -eq 'litterbox') {
+        $txt = Send-Multipart 'https://litterbox.catbox.moe/resources/internals/api.php' @{ reqtype = 'fileupload'; time = $Time } 'fileToUpload' $arquivo $label
+        $txt = "$txt".Trim()
+        if ($txt -notmatch '^https?://\S+$') { throw "O serviço de envio recusou o arquivo: $txt" }
+        $link = $txt; $servico = 'Litterbox'
+    } else {
+        $txt = Send-Multipart 'https://upload.gofile.io/uploadfile' @{} 'file' $arquivo $label
+        $j = $txt | ConvertFrom-Json
+        if ("$($j.status)" -ne 'ok') { throw "O serviço de envio respondeu: $($j.status)" }
+        $link = "$($j.data.downloadPage)"
+        if (-not $link -and $j.data.parentFolderCode) { $link = "https://gofile.io/d/$($j.data.parentFolderCode)" }
+        if (-not $link) { throw 'O serviço de envio não devolveu o link.' }
+        $servico = 'Gofile'
+    }
+    Send @{ T = 'xdone'; Ok = $true; Link = $link; Name = [IO.Path]::GetFileName($arquivo); Size = $tam; Service = $servico; Time = $Time }
+} catch {
+    $m = $_.Exception.Message
+    if ($_.Exception.InnerException) { $m = $_.Exception.InnerException.Message }
+    if ($sync.Cancel) { $m = 'Envio cancelado.' }
+    elseif ($m -match 'remote name could not be resolved|Unable to connect|nome remoto|conectar') { $m = 'Sem conexão com a internet (ou o serviço de envio está fora do ar). Confira a internet e tente de novo.' }
+    Send @{ T = 'xdone'; Ok = $false; Cancel = [bool]$sync.Cancel; Msg = $m }
+} finally {
+    $sync.XReq = $null
+    if ($tmpZip) { try { Remove-Item -LiteralPath (Split-Path -Parent $tmpZip) -Recurse -Force -ErrorAction SilentlyContinue } catch {} }
+}
+'@
+
 $JobPreview = @'
 try {
     $a = @('--no-warnings', '--playlist-items', '1-300')
@@ -1469,6 +1597,7 @@ try {
         <TextBlock x:Name="ToolsStatus" DockPanel.Dock="Bottom" Margin="26,0,20,22" Foreground="#8E88AD" FontSize="12" TextWrapping="Wrap" Text="● Preparando ferramentas..."/>
         <StackPanel>
           <RadioButton x:Name="NavDownload" Style="{StaticResource NavBtn}" IsChecked="True" Content="⬇   Baixar vídeos e músicas"/>
+          <RadioButton x:Name="NavSend" Style="{StaticResource NavBtn}" Content="📤   Enviar arquivos"/>
           <RadioButton x:Name="NavChannels" Style="{StaticResource NavBtn}" Content="📡   Canais seguidos"/>
           <RadioButton x:Name="NavMovies" Style="{StaticResource NavBtn}" Content="🎬   Filmes e séries livres"/>
           <RadioButton x:Name="NavWatch" Style="{StaticResource NavBtn}" Content="📺   Onde assistir"/>
@@ -1699,6 +1828,88 @@ try {
           </StackPanel>
         </Border>
       </Grid>
+
+      <!-- ===================== Painel: Enviar arquivos ===================== -->
+      <ScrollViewer x:Name="PanelSend" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="30,26,30,24">
+          <TextBlock Text="Enviar arquivos" Style="{StaticResource H1}"/>
+          <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,18" TextWrapping="Wrap" Text="Mande arquivos grandes para qualquer pessoa, como no WeTransfer: o programa envia para a internet e te dá um link para compartilhar. Quem receber só precisa abrir o link e baixar."/>
+          <Border x:Name="SendDrop" Style="{StaticResource Card}" AllowDrop="True">
+            <StackPanel>
+              <TextBlock Text="📁  Arraste arquivos ou pastas para cá" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,6,0,4"/>
+              <TextBlock Text="ou escolha aqui:" Style="{StaticResource Sub}" HorizontalAlignment="Center"/>
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,12">
+                <Button x:Name="SendAddFilesBtn" Style="{StaticResource SecondaryBtn}" Content="➕  Adicionar arquivos"/>
+                <Button x:Name="SendAddFolderBtn" Style="{StaticResource SecondaryBtn}" Content="📂  Adicionar pasta" Margin="8,0,0,0"/>
+              </StackPanel>
+              <ListBox x:Name="SendList" Height="120" DisplayMemberPath="Texto" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}" Background="Transparent" Foreground="{DynamicResource InkBrush}"/>
+              <Grid Margin="0,8,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBlock x:Name="SendTotal" Style="{StaticResource Sub}" VerticalAlignment="Center" Text="Nenhum arquivo escolhido."/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                  <Button x:Name="SendRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Remover selecionado"/>
+                  <Button x:Name="SendClearBtn" Style="{StaticResource SecondaryBtn}" Content="Limpar" Margin="8,0,0,0"/>
+                </StackPanel>
+              </Grid>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+            <StackPanel>
+              <TextBlock Text="Mensagem para quem vai receber (opcional)" Style="{StaticResource Label}"/>
+              <TextBox x:Name="SendMsg" Style="{StaticResource Input}"/>
+              <TextBlock Text="Por quanto tempo o link fica disponível" Style="{StaticResource Label}" Margin="0,14,0,6"/>
+              <ComboBox x:Name="SendTime" Width="460" HorizontalAlignment="Left" Padding="8,6">
+                <ComboBoxItem Content="Sem prazo fixo e sem limite de tamanho (sai do ar se ficar muito tempo sem downloads)" IsSelected="True"/>
+                <ComboBoxItem Content="3 dias (até 1 GB)"/>
+                <ComboBoxItem Content="1 dia (até 1 GB)"/>
+                <ComboBoxItem Content="12 horas (até 1 GB)"/>
+                <ComboBoxItem Content="1 hora (até 1 GB)"/>
+              </ComboBox>
+              <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                <Button x:Name="SendBtn" Style="{StaticResource PrimaryBtn}" Content="📤   Enviar e gerar o link"/>
+                <Button x:Name="SendCancelBtn" Style="{StaticResource SecondaryBtn}" Content="Cancelar" Margin="8,0,0,0" Visibility="Collapsed"/>
+              </StackPanel>
+              <ProgressBar x:Name="SendProgress" Height="8" Margin="0,14,0,0" Minimum="0" Maximum="100" Foreground="{DynamicResource AccBrush}" Background="{DynamicResource TrackBrush}" BorderThickness="0" Visibility="Collapsed"/>
+              <TextBlock x:Name="SendStatus" Style="{StaticResource Sub}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+              <TextBlock Style="{StaticResource Sub}" FontSize="11" Margin="0,10,0,0" TextWrapping="Wrap" Text="Os arquivos são guardados por serviços gratuitos de envio (Gofile ou Litterbox). Qualquer pessoa com o link consegue baixar, então não envie documentos sigilosos."/>
+            </StackPanel>
+          </Border>
+          <Border x:Name="SendResult" Style="{StaticResource Card}" Margin="0,14,0,0" Visibility="Collapsed">
+            <StackPanel>
+              <TextBlock Text="✅  Pronto! Compartilhe este link:" FontSize="16" FontWeight="SemiBold"/>
+              <TextBox x:Name="SendLink" Style="{StaticResource Input}" IsReadOnly="True" Margin="0,10,0,0" FontSize="14"/>
+              <TextBlock x:Name="SendLinkInfo" Style="{StaticResource Sub}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+              <WrapPanel Margin="0,12,0,0">
+                <Button x:Name="SendCopyBtn" Style="{StaticResource PrimaryBtn}" Content="📋  Copiar link" Margin="0,0,8,6"/>
+                <Button x:Name="SendMailBtn" Style="{StaticResource SecondaryBtn}" Content="✉  Enviar por e-mail" Margin="0,0,8,6"/>
+                <Button x:Name="SendWhatsBtn" Style="{StaticResource SecondaryBtn}" Content="💬  Enviar no WhatsApp" Margin="0,0,8,6"/>
+                <Button x:Name="SendOpenBtn" Style="{StaticResource SecondaryBtn}" Content="🌐  Abrir o link" Margin="0,0,8,6"/>
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource Card}" Margin="0,14,0,0" Padding="6">
+            <StackPanel>
+              <TextBlock Text="Enviados" Style="{StaticResource Label}" Margin="10,8,0,4"/>
+              <ListView x:Name="SendHist" Height="190" BorderThickness="0" FontSize="13">
+                <ListView.View>
+                  <GridView>
+                    <GridViewColumn Header="Data" Width="120" DisplayMemberBinding="{Binding Data}"/>
+                    <GridViewColumn Header="Arquivo" Width="300" DisplayMemberBinding="{Binding Nome}"/>
+                    <GridViewColumn Header="Tamanho" Width="90" DisplayMemberBinding="{Binding Tamanho}"/>
+                    <GridViewColumn Header="Disponível até" Width="170" DisplayMemberBinding="{Binding Expira}"/>
+                    <GridViewColumn Header="Link" Width="240" DisplayMemberBinding="{Binding Link}"/>
+                  </GridView>
+                </ListView.View>
+              </ListView>
+              <WrapPanel Margin="10,8,0,6">
+                <Button x:Name="SendHCopyBtn" Style="{StaticResource SecondaryBtn}" Content="📋  Copiar link" Margin="0,0,8,0"/>
+                <Button x:Name="SendHOpenBtn" Style="{StaticResource SecondaryBtn}" Content="🌐  Abrir" Margin="0,0,8,0"/>
+                <Button x:Name="SendHRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Remover da lista"/>
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
 
       <!-- ===================== Painel: Canais seguidos ===================== -->
       <Grid x:Name="PanelChannels" Visibility="Collapsed" Margin="30,26,30,16">
@@ -2959,6 +3170,8 @@ function Handle-Msg($m) {
             elseif ($m.V -ge 0) { $ui.Progress.IsIndeterminate = $false; $ui.Progress.Value = $m.V }
         }
         'chan' { Handle-Chan $m }
+        'xprog' { Handle-XProg $m }
+        'xdone' { Handle-XDone $m }
         'preview' { Show-Preview $m }
         'gh' { Handle-Gh $m }
         'ghdl' {
@@ -3114,6 +3327,11 @@ $timer.Add_Tick({
             foreach ($e in $j.PS.Streams.Error) { Add-Log "Erro interno: $e" }
             $j.PS.Dispose(); $j.RS.Dispose()
             $script:jobs.RemoveAt($i)
+            if ($j.Kind -eq 'xfer' -and $script:sending) {
+                $msg = $null
+                while ($sync.Queue.TryDequeue([ref]$msg)) { try { Handle-Msg $msg } catch {} }
+                if ($script:sending) { Handle-XDone @{ T = 'xdone'; Ok = $false; Msg = 'Erro inesperado no envio. Veja os detalhes técnicos.' } }
+            }
             if ($j.Kind -eq 'q' -and $script:running.ContainsKey([int]$j.Jid)) {
                 $msg = $null
                 while ($sync.Queue.TryDequeue([ref]$msg)) { Handle-Msg $msg }
@@ -3205,7 +3423,7 @@ $ui.OptM4a.Add_Checked({ Update-FormatUi })
 
 function Show-Panel([string]$name) {
     if ($name -ne 'PanelTutorials' -and $script:playing) { $ui.Player.Pause(); $script:playing = $false; $ui.TutPlayBtn.Content = '▶  Continuar' }
-    foreach ($pn in @('PanelDownload', 'PanelChannels', 'PanelHistory', 'PanelMovies', 'PanelWatch', 'PanelTutorials', 'PanelSettings')) {
+    foreach ($pn in @('PanelDownload', 'PanelSend', 'PanelChannels', 'PanelHistory', 'PanelMovies', 'PanelWatch', 'PanelTutorials', 'PanelSettings')) {
         $ui[$pn].Visibility = if ($pn -eq $name) { 'Visible' } else { 'Collapsed' }
     }
 }
@@ -3215,6 +3433,7 @@ $ui.NavWatch.Add_Checked({ Show-Panel 'PanelWatch'; $ui.WatchQuery.Focus() | Out
 $ui.NavSettings.Add_Checked({ Show-Panel 'PanelSettings' })
 $ui.NavHistory.Add_Checked({ Show-Panel 'PanelHistory' })
 $ui.NavChannels.Add_Checked({ Show-Panel 'PanelChannels' })
+$ui.NavSend.Add_Checked({ Show-Panel 'PanelSend' })
 $ui.NavTutorials.Add_Checked({ Show-Panel 'PanelTutorials' })
 
 $script:playing = $false
@@ -3641,6 +3860,7 @@ $win.Add_Closing({
     }
     try { if ($script:trayIcon) { $script:trayIcon.Visible = $false; $script:trayIcon.Dispose() } } catch {}
     foreach ($r in @($script:running.Values)) { $p = $r.Sync.Proc; if ($p) { try { Start-Process taskkill.exe -ArgumentList "/PID $($p.Id) /T /F" -WindowStyle Hidden } catch {} } }
+    try { if ($script:xsync) { $script:xsync.Cancel = $true; if ($script:xsync.XReq) { $script:xsync.XReq.Abort() } } } catch {}
     try { $script:HPlayerOn = $false; $ui.HPlayer.Close() } catch {}
     $p = $sync.Proc
     if ($p) { try { Start-Process taskkill.exe -ArgumentList "/PID $($p.Id) /T /F" -WindowStyle Hidden } catch {} }
@@ -3722,6 +3942,7 @@ function Hide-ToTray {
     $txt = 'Ele continua aberto, minimizado aqui ao lado do relógio.'
     $n = $script:running.Count + @($script:queue | Where-Object { $_.State -eq 'pending' }).Count
     if ($n -gt 0) { $txt += " Os downloads continuam ($n na fila)." }
+    if ($script:sending) { $txt += ' O envio de arquivos continua.' }
     $txt += "`nClique no ícone para abrir. Para sair de vez: botão direito no ícone > Sair."
     try { $script:trayIcon.ShowBalloonTip(6000, 'O Harry Downloads ainda está aberto', $txt, [System.Windows.Forms.ToolTipIcon]::Info) } catch {}
 }
@@ -4009,6 +4230,177 @@ $ui.AutostartChk.Add_Click({
     catch { $ui.AutostartChk.IsChecked = -not $on; [void](Show-Msg "Não consegui mudar isso: $($_.Exception.Message)" 'Warning') }
 })
 
+# ---------- Enviar arquivos ----------
+$SentPath = Join-Path $AppDir 'enviados.json'
+$script:sendFiles = New-Object 'System.Collections.ObjectModel.ObservableCollection[object]'
+$script:sentList = New-Object 'System.Collections.ObjectModel.ObservableCollection[object]'
+$script:xsync = $null
+$ui.SendList.ItemsSource = $script:sendFiles
+$ui.SendHist.ItemsSource = $script:sentList
+function Get-PathSize([string]$pth) {
+    if (Test-Path -LiteralPath $pth -PathType Container) {
+        $m = Get-ChildItem -LiteralPath $pth -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum
+        return [double]$m.Sum
+    }
+    return [double](Get-Item -LiteralPath $pth).Length
+}
+function Update-SendTotal {
+    $n = $script:sendFiles.Count
+    if ($n -eq 0) { $ui.SendTotal.Text = 'Nenhum arquivo escolhido.'; return }
+    $tot = ($script:sendFiles | Measure-Object -Property Size -Sum).Sum
+    $extra = if ($n -gt 1 -or ($script:sendFiles | Where-Object { $_.Pasta })) { ' (vão juntos num arquivo .zip)' } else { '' }
+    $ui.SendTotal.Text = "$n item(ns) • $(Format-Size $tot) no total$extra"
+}
+function Add-SendPaths([string[]]$paths) {
+    foreach ($pth in $paths) {
+        if (-not $pth -or -not (Test-Path -LiteralPath $pth)) { continue }
+        if ($script:sendFiles | Where-Object { $_.Path -eq $pth }) { continue }
+        $pasta = Test-Path -LiteralPath $pth -PathType Container
+        $sz = Get-PathSize $pth
+        $icone = if ($pasta) { '📂' } else { '📄' }
+        $script:sendFiles.Add([pscustomobject]@{ Path = $pth; Pasta = $pasta; Size = $sz; Texto = "$icone  $([IO.Path]::GetFileName($pth.TrimEnd('\')))   ($(Format-Size $sz))" })
+    }
+    Update-SendTotal
+    $ui.SendResult.Visibility = 'Collapsed'
+}
+function Load-Sent {
+    $script:sentList.Clear()
+    try {
+        if (Test-Path -LiteralPath $SentPath) {
+            foreach ($x in @([IO.File]::ReadAllText($SentPath, [Text.Encoding]::UTF8) | ConvertFrom-Json)) { if ($x -and $x.Link) { $script:sentList.Add($x) } }
+        }
+    } catch {}
+}
+function Save-Sent {
+    try {
+        New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
+        [IO.File]::WriteAllText($SentPath, (ConvertTo-Json -InputObject @($script:sentList) -Depth 3), [Text.Encoding]::UTF8)
+    } catch {}
+}
+function Set-SendBusy([bool]$b) {
+    $script:sending = $b
+    $ui.SendBtn.IsEnabled = -not $b
+    $ui.SendAddFilesBtn.IsEnabled = -not $b; $ui.SendAddFolderBtn.IsEnabled = -not $b
+    $ui.SendRemoveBtn.IsEnabled = -not $b; $ui.SendClearBtn.IsEnabled = -not $b
+    $ui.SendCancelBtn.Visibility = if ($b) { 'Visible' } else { 'Collapsed' }
+    $ui.SendProgress.Visibility = if ($b) { 'Visible' } else { 'Collapsed' }
+}
+function Format-Eta([double]$sec) {
+    if ($sec -lt 0) { return '' }
+    if ($sec -lt 60) { return "$([int]$sec) s" }
+    if ($sec -lt 3600) { return "$([int]($sec / 60)) min" }
+    return ('{0:N1} h' -f ($sec / 3600))
+}
+function Handle-XProg($m) {
+    if ($m.V -lt 0) { $ui.SendProgress.IsIndeterminate = $true; $ui.SendStatus.Text = $m.S; return }
+    $ui.SendProgress.IsIndeterminate = $false
+    $ui.SendProgress.Value = $m.V
+    if ($m.Total) {
+        $txt = "$($m.S)  $([Math]::Round($m.V))% • $(Format-Size $m.Sent) de $(Format-Size $m.Total)"
+        if ($m.Speed -gt 0) { $txt += " • $(Format-Size $m.Speed)/s" }
+        $eta = Format-Eta $m.Eta
+        if ($eta -and $m.V -lt 100) { $txt += " • falta(m) cerca de $eta" }
+        if ($m.V -ge 100) { $txt = $m.S }
+        $ui.SendStatus.Text = $txt
+    } else { $ui.SendStatus.Text = $m.S }
+}
+function Get-SendExpiry([string]$time) {
+    switch ($time) {
+        '72h' { return (Get-Date).AddHours(72).ToString('dd/MM/yyyy HH:mm') }
+        '24h' { return (Get-Date).AddHours(24).ToString('dd/MM/yyyy HH:mm') }
+        '12h' { return (Get-Date).AddHours(12).ToString('dd/MM/yyyy HH:mm') }
+        '1h' { return (Get-Date).AddHours(1).ToString('dd/MM/yyyy HH:mm') }
+        default { return 'Sem prazo fixo' }
+    }
+}
+function Handle-XDone($m) {
+    Set-SendBusy $false
+    if (-not $m.Ok) {
+        $ui.SendStatus.Text = if ($m.Cancel) { 'Envio cancelado.' } else { "⚠  $($m.Msg)" }
+        if (-not $m.Cancel -and -not $win.IsActive) { Show-Toast 'Envio não concluído' "$($m.Msg)" }
+        return
+    }
+    $exp = Get-SendExpiry "$($m.Time)"
+    $item = [pscustomobject]@{ Data = (Get-Date).ToString('dd/MM/yyyy HH:mm'); Nome = "$($m.Name)"; Tamanho = (Format-Size $m.Size); Expira = $exp; Link = "$($m.Link)"; Mensagem = $ui.SendMsg.Text.Trim(); Servico = "$($m.Service)" }
+    $script:sentList.Insert(0, $item)
+    Save-Sent
+    $script:lastSent = $item
+    $ui.SendLink.Text = $item.Link
+    $ui.SendLinkInfo.Text = if ($exp -eq 'Sem prazo fixo') { "$($item.Nome) ($($item.Tamanho)). O link fica no ar enquanto as pessoas continuarem baixando; sai do ar se ficar muito tempo sem downloads." } else { "$($item.Nome) ($($item.Tamanho)). O link funciona até $exp." }
+    $ui.SendResult.Visibility = 'Visible'
+    $ui.SendStatus.Text = '✅  Enviado!'
+    try { [Windows.Clipboard]::SetText($item.Link); $ui.SendStatus.Text = '✅  Enviado! O link já foi copiado: é só colar (Ctrl+V) onde quiser.' } catch {}
+    $script:sendFiles.Clear(); Update-SendTotal
+    if (-not $win.IsActive) { Show-Toast 'Envio concluído' "O link de $($item.Nome) foi copiado." }
+}
+function Start-Transfer([string[]]$paths, [string]$service, [string]$time, [string]$zipName) {
+    $script:xsync = [hashtable]::Synchronized(@{ Queue = $sync.Queue; Cancel = $false; XReq = $null; Proc = $null; HasFF = $sync.HasFF })
+    Set-SendBusy $true
+    $ui.SendProgress.Value = 0
+    $ui.SendStatus.Text = 'Começando o envio...'
+    $ui.SendResult.Visibility = 'Collapsed'
+    Start-Bg $JobTransfer @{ sync = $script:xsync; Paths = $paths; Service = $service; Time = $time; ZipName = $zipName } 'xfer'
+}
+function Get-SendShareText($it) {
+    $t = ''
+    if ($it.Mensagem) { $t += "$($it.Mensagem)`n`n" }
+    $t += "Baixe aqui: $($it.Link)`n($($it.Nome), $($it.Tamanho)"
+    if ($it.Expira -and $it.Expira -ne 'Sem prazo fixo') { $t += "; disponível até $($it.Expira)" }
+    $t += ")`n`nEnviado com o Harry Downloads"
+    return $t
+}
+$ui.SendAddFilesBtn.Add_Click({
+    $dlg = New-Object Microsoft.Win32.OpenFileDialog
+    $dlg.Multiselect = $true
+    $dlg.Title = 'Escolha os arquivos para enviar'
+    if ($dlg.ShowDialog($win)) { Add-SendPaths $dlg.FileNames }
+})
+$ui.SendAddFolderBtn.Add_Click({
+    $fb = New-Object System.Windows.Forms.FolderBrowserDialog
+    $fb.Description = 'Escolha a pasta para enviar (ela vai inteira, num arquivo .zip)'
+    if ($fb.ShowDialog() -eq 'OK') { Add-SendPaths @($fb.SelectedPath) }
+})
+$ui.SendDrop.Add_DragOver({ param($s, $e) if ($e.Data.GetDataPresent([Windows.DataFormats]::FileDrop)) { $e.Effects = 'Copy' } else { $e.Effects = 'None' }; $e.Handled = $true })
+$ui.SendDrop.Add_Drop({ param($s, $e) if ($script:sending) { return }; $f = $e.Data.GetData([Windows.DataFormats]::FileDrop); if ($f) { Add-SendPaths ([string[]]$f) } })
+$ui.SendRemoveBtn.Add_Click({ $x = $ui.SendList.SelectedItem; if ($x) { [void]$script:sendFiles.Remove($x); Update-SendTotal } })
+$ui.SendClearBtn.Add_Click({ $script:sendFiles.Clear(); Update-SendTotal })
+$ui.SendBtn.Add_Click({
+    if ($script:sendFiles.Count -eq 0) { $ui.SendStatus.Text = 'Escolha primeiro os arquivos (ou arraste para o quadro acima).'; return }
+    $opt = @(@('gofile', ''), @('litterbox', '72h'), @('litterbox', '24h'), @('litterbox', '12h'), @('litterbox', '1h'))[[Math]::Max(0, $ui.SendTime.SelectedIndex)]
+    $tot = ($script:sendFiles | Measure-Object -Property Size -Sum).Sum
+    if ($opt[0] -eq 'litterbox' -and $tot -gt 1GB) {
+        [void](Show-Msg "Os arquivos somam $(Format-Size $tot). Para links de 1 hora a 3 dias o limite é 1 GB.`n`nEscolha a opção ""Sem prazo fixo"", que não tem limite de tamanho." 'Warning')
+        return
+    }
+    $nome = $ui.SendMsg.Text.Trim()
+    if ($nome.Length -gt 60) { $nome = $nome.Substring(0, 60) }
+    if (-not $nome) { $nome = 'Arquivos ' + (Get-Date).ToString('yyyy-MM-dd HHmm') }
+    Start-Transfer @($script:sendFiles | ForEach-Object { $_.Path }) $opt[0] $opt[1] $nome
+})
+$ui.SendCancelBtn.Add_Click({
+    if (-not $script:xsync) { return }
+    $script:xsync.Cancel = $true
+    $ui.SendStatus.Text = 'Cancelando...'
+    try { if ($script:xsync.XReq) { $script:xsync.XReq.Abort() } } catch {}
+})
+$ui.SendCopyBtn.Add_Click({ try { [Windows.Clipboard]::SetText($ui.SendLink.Text); $ui.SendStatus.Text = '📋  Link copiado.' } catch {} })
+$ui.SendOpenBtn.Add_Click({ if ($ui.SendLink.Text) { Start-Process $ui.SendLink.Text } })
+$ui.SendMailBtn.Add_Click({
+    $it = $script:lastSent; if (-not $it) { return }
+    $assunto = if ($it.Mensagem) { $it.Mensagem } else { "Arquivo para você: $($it.Nome)" }
+    $u = 'mailto:?subject=' + [Uri]::EscapeDataString($assunto) + '&body=' + [Uri]::EscapeDataString((Get-SendShareText $it))
+    try { Start-Process $u } catch { [void](Show-Msg 'Não encontrei um programa de e-mail neste computador. Use Copiar link e cole no seu e-mail.' 'Warning') }
+})
+$ui.SendWhatsBtn.Add_Click({
+    $it = $script:lastSent; if (-not $it) { return }
+    Start-Process ('https://wa.me/?text=' + [Uri]::EscapeDataString((Get-SendShareText $it)))
+})
+$ui.SendHCopyBtn.Add_Click({ $x = $ui.SendHist.SelectedItem; if ($x) { try { [Windows.Clipboard]::SetText("$($x.Link)"); $ui.SendStatus.Text = '📋  Link copiado.' } catch {} } })
+$ui.SendHOpenBtn.Add_Click({ $x = $ui.SendHist.SelectedItem; if ($x) { Start-Process "$($x.Link)" } })
+$ui.SendHist.Add_MouseDoubleClick({ $x = $ui.SendHist.SelectedItem; if ($x) { try { [Windows.Clipboard]::SetText("$($x.Link)"); $ui.SendStatus.Text = '📋  Link copiado.' } catch {} } })
+$ui.SendHRemoveBtn.Add_Click({ $x = $ui.SendHist.SelectedItem; if ($x) { [void]$script:sentList.Remove($x); Save-Sent } })
+Load-Sent
+
 # ---------- Backup ----------
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 function Save-Backup([string]$file) {
@@ -4016,7 +4408,7 @@ function Save-Backup([string]$file) {
     if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force }
     $zip = [System.IO.Compression.ZipFile]::Open($file, 'Create')
     try {
-        foreach ($n in @('config.json', 'historico.json', 'canais.json')) {
+        foreach ($n in @('config.json', 'historico.json', 'canais.json', 'enviados.json')) {
             $f = Join-Path $AppDir $n
             if (Test-Path -LiteralPath $f) { [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f, $n) }
         }
@@ -4028,7 +4420,7 @@ function Save-Backup([string]$file) {
 function Restore-Backup([string]$file) {
     $zip = [System.IO.Compression.ZipFile]::OpenRead($file)
     try {
-        $ents = @($zip.Entries | Where-Object { $_.FullName -in @('config.json', 'historico.json', 'canais.json') -or $_.FullName -match '^canais/[\w-]+\.txt$' })
+        $ents = @($zip.Entries | Where-Object { $_.FullName -in @('config.json', 'historico.json', 'canais.json', 'enviados.json') -or $_.FullName -match '^canais/[\w-]+\.txt$' })
         if (-not ($ents | Where-Object { $_.FullName -in @('config.json', 'historico.json') })) { throw 'Esse arquivo não é um backup do Harry Downloads.' }
         New-Item -ItemType Directory -Force -Path $ChanDir | Out-Null
         foreach ($e in $ents) {
@@ -4245,6 +4637,26 @@ if ($SelfTest) {
             $script:trayClip = 'x'; Set-Clipboard -Value 'https://www.tiktok.com/@a/video/1' -ErrorAction SilentlyContinue
         }
         Self-Step 'abrir com o Windows' { Set-Autostart $true; if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Startup')) "$AppName.lnk"))) { throw 'atalho não criado' }; Set-Autostart $false }
+        Self-Step 'enviar arquivos (tela)' {
+            $ui.NavSend.IsChecked = $true
+            $d = Join-Path $env:TEMP 'harry-envio-teste'
+            New-Item -ItemType Directory -Force -Path $d | Out-Null
+            [IO.File]::WriteAllText((Join-Path $d 'a.txt'), 'teste A')
+            [IO.File]::WriteAllText((Join-Path $d 'b.txt'), 'teste B')
+            Add-SendPaths @((Join-Path $d 'a.txt'), $d)
+            if ($script:sendFiles.Count -ne 2) { throw 'os itens não entraram na lista' }
+            if ($ui.SendTotal.Text -notmatch '2 item') { throw "total errado: $($ui.SendTotal.Text)" }
+            $ui.SendList.SelectedIndex = 0
+            $ui.SendRemoveBtn.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent)))
+            if ($script:sendFiles.Count -ne 1) { throw 'remover não funcionou' }
+            Handle-XProg @{ T = 'xprog'; V = 40; Sent = 400; Total = 1000; Speed = 100; Eta = 6; S = 'Enviando...' }
+            Handle-XDone @{ T = 'xdone'; Ok = $true; Link = 'https://exemplo.com/d/teste'; Name = 'teste.zip'; Size = 1234; Service = 'Gofile'; Time = '' }
+            if ($ui.SendResult.Visibility -ne 'Visible') { throw 'o resultado não apareceu' }
+            if ($script:sentList.Count -lt 1) { throw 'não entrou na lista de enviados' }
+            $null = Get-SendShareText $script:lastSent
+            [void]$script:sentList.Remove($script:lastSent); Save-Sent
+            $ui.SendClearBtn.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent)))
+        }
         Self-Step 'novidades (montagem)' { if (@($Novidades.Keys)[0] -ne $AppVersion) { throw "a primeira versão em Novidades não é $AppVersion" } }
         Self-Step 'status' { Handle-Msg @{ T = 'prog'; S = 'teste'; V = 50 }; Handle-Msg @{ T = 'log'; V = 'teste' } }
         $out = Join-Path $env:TEMP 'harry-selftest.txt'
@@ -4263,6 +4675,19 @@ if ($SelfTest) {
             $script:netTimer.Add_Tick({
                 $left = @($script:queue | Where-Object { $_.State -in @('pending', 'running') }).Count
                 if ($left -gt 0 -and ((Get-Date) - $script:netStart).TotalMinutes -lt 8) { return }
+                # depois dos downloads: envia o MP3 baixado pelos dois serviços de envio
+                if (-not $script:netX) { $script:netX = @(@('gofile', ''), @('litterbox', '1h')); $script:netXi = 0 }
+                if ($script:sending -and ((Get-Date) - $script:netStart).TotalMinutes -lt 12) { return }
+                if ($script:netXi -gt 0) { $script:selfLog.Add("ENVIO $($script:netX[$script:netXi - 1][0]): $($ui.SendStatus.Text) | link: $(if ($ui.SendResult.Visibility -eq 'Visible') { $ui.SendLink.Text } else { '-' })") }
+                if ($script:netXi -lt $script:netX.Count) {
+                    $mp3 = Get-ChildItem -LiteralPath $script:Out -Recurse -Filter '*.mp3' -File | Select-Object -First 1
+                    if ($mp3) {
+                        $o = $script:netX[$script:netXi]; $script:netXi++
+                        $ui.SendResult.Visibility = 'Collapsed'
+                        Start-Transfer @($mp3.FullName) $o[0] $o[1] 'teste'
+                        return
+                    }
+                }
                 $script:netTimer.Stop()
                 foreach ($q in $script:queue) { $script:selfLog.Add("DOWNLOAD $($q.State) | $($q.Kind) | $($q.Title) | $($q.Status)") }
                 if (Test-Path -LiteralPath $script:Out) { Get-ChildItem -LiteralPath $script:Out -Recurse -File | ForEach-Object { $script:selfLog.Add("ARQUIVO $($_.FullName.Substring($script:Out.Length)) ($($_.Length) bytes)") } }
