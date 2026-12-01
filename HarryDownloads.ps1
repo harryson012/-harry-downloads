@@ -10,9 +10,12 @@
 param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest)
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.7.5'
+$AppVersion = '1.7.6'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.7.6' = @(
+        'Corrigido o erro "Acesso negado" ao abrir o programa depois de instalar ou atualizar: se o Windows ou o antivírus bloquear o atalho, o programa abre de outro jeito e refaz o atalho.'
+    )
     '1.7.5' = @(
         'Sempre que você fecha a janela, aparece um aviso de que o Harry Downloads continua aberto, minimizado ao lado do relógio.'
     )
@@ -91,11 +94,12 @@ static class HarryLauncher {
 '@
 
 # Cria "Harry Downloads.exe": abre o programa sem janela do PowerShell e com o ícone embutido
-function Build-Launcher {
+function Build-Launcher([switch]$Local) {
     $exe = Join-Path $AppDir 'Harry Downloads.exe'
     # Lançador pronto que vem no pacote (compilado no GitHub): só copia
     $pre = Join-Path $PSScriptRoot 'Harry Downloads.exe'
-    if (Test-Path -LiteralPath $pre) {
+    if ($Local) { try { Remove-Item -LiteralPath $exe -Force -ErrorAction Stop } catch { $exe = Join-Path $AppDir 'Harry Downloads (local).exe' } }
+    if (-not $Local -and (Test-Path -LiteralPath $pre)) {
         if ($PSScriptRoot -ne $AppDir) { try { Copy-Item -LiteralPath $pre -Destination $exe -Force } catch {} }
         if (Test-Path -LiteralPath $exe) { return $exe }
     }
@@ -189,8 +193,28 @@ if ($Install) {
     Write-Host "  $AppName instalado com sucesso!"
     Write-Host '  Atalhos criados na Area de Trabalho e no Menu Iniciar.'
     Write-Host ''
-    if ($exe) { Start-Process -FilePath $exe }
-    else { Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\conhost.exe') -ArgumentList "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$dest`"" }
+    # Abre o programa. Se o Windows ou o antivírus bloquear o lançador (Acesso negado),
+    # tenta de novo, depois cria um lançador local e, por último, abre sem lançador.
+    $aberto = $false
+    if ($exe) {
+        for ($t = 0; $t -lt 3 -and -not $aberto; $t++) {
+            try { Start-Process -FilePath $exe -ErrorAction Stop; $aberto = $true } catch { Start-Sleep -Milliseconds 1500 }
+        }
+        if (-not $aberto) {
+            $exe2 = Build-Launcher -Local
+            if ($exe2) {
+                try { Start-Process -FilePath $exe2 -ErrorAction Stop; $aberto = $true; $exe = $exe2 } catch {}
+            }
+            if (-not $aberto) { $exe = $null }
+            New-AppShortcut (Join-Path ([Environment]::GetFolderPath('Desktop')) "$AppName.lnk") $dest $exe
+            New-AppShortcut (Join-Path ([Environment]::GetFolderPath('Programs')) "$AppName.lnk") $dest $exe
+            try { [IO.File]::AppendAllText((Join-Path $AppDir 'logs\instalacao.txt'), "$(Get-Date) O lançador foi bloqueado ao abrir; usando: $(if ($exe) { $exe } else { 'conhost' })`r`n") } catch {}
+        }
+    }
+    if (-not $aberto) {
+        try { Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\conhost.exe') -ArgumentList "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$dest`"" -ErrorAction Stop }
+        catch { Start-Process -FilePath 'powershell.exe' -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File `"$dest`"" -WindowStyle Hidden }
+    }
     return
 }
 
@@ -4015,8 +4039,9 @@ function Restore-Backup([string]$file) {
 }
 function Restart-App {
     $exe = Join-Path $AppDir 'Harry Downloads.exe'
-    if (Test-Path -LiteralPath $exe) { Start-Process -FilePath $exe }
-    else {
+    $ok = $false
+    if (Test-Path -LiteralPath $exe) { try { Start-Process -FilePath $exe -ErrorAction Stop; $ok = $true } catch {} }
+    if (-not $ok) {
         $psi = New-Object System.Diagnostics.ProcessStartInfo
         $psi.FileName = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
         $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File `"$(Join-Path $AppDir 'HarryDownloads.ps1')`""

@@ -94,6 +94,24 @@ jobs:
           if ($p.ExitCode -ne 0) { throw 'O instalador falhou' }
           if (-not (Test-Path (Join-Path $app 'HarryDownloads.ps1'))) { throw 'O programa não foi instalado' }
           if (-not (Test-Path (Join-Path $app 'tutoriais\08-canais-seguidos.mp4'))) { throw 'Os tutoriais não foram instalados' }
+      - name: Testar quando o antivírus bloqueia o lançador (Acesso negado)
+        shell: powershell
+        run: |
+          $app = Join-Path $env:LOCALAPPDATA 'HarryDownloads'
+          $le = Join-Path $app 'Harry Downloads.exe'
+          & icacls $le /deny "$($env:USERNAME):(X)" | Out-Null
+          try { Start-Process -FilePath $le -ErrorAction Stop; Write-Host 'aviso: o bloqueio simulado não funcionou' } catch { Write-Host "Bloqueio simulado: $($_.Exception.Message)" }
+          $p = Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$app\HarryDownloads.ps1", '-Install' -PassThru
+          if (-not $p.WaitForExit(300000)) { try { $p.Kill() } catch {}; throw 'A instalação travou' }
+          Start-Sleep -Seconds 8
+          Get-Content (Join-Path $app 'logs\instalacao.txt')
+          $e = Join-Path $app 'erro-ao-abrir.txt'
+          if (Test-Path $e) { Get-Content $e; throw 'Deu erro ao abrir' }
+          $procs = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*HarryDownloads.ps1*' -and $_.CommandLine -notlike '*-Install*' })
+          Write-Host "Programa aberto mesmo com o bloqueio: $($procs.Count -gt 0)"
+          $procs | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          if ($procs.Count -eq 0) { throw 'O programa não abriu' }
+
       - uses: actions/upload-artifact@v4
         with:
           name: instalador
