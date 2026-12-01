@@ -15,6 +15,7 @@ $AppVersion = '1.9.0'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
     '1.9.0' = @(
+        'As caixas de escolha (tema, qualidade, prazo do link etc.) agora seguem o visual do programa, também no modo escuro.',
         'Botão Usar no Canva no Histórico: abre o Canva e deixa o arquivo pronto para colocar no seu design.',
         'Enviar arquivos: prévia das fotos e vídeos escolhidos, e prazos que funcionam de verdade (sem prazo, 3 dias ou 1 hora).',
         'Relatar erro no GitHub: um clique abre o relato já preenchido com os detalhes técnicos (sem dados pessoais).',
@@ -1650,6 +1651,66 @@ try {
       <Setter Property="CaretBrush" Value="{DynamicResource InkBrush}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource InBrBrush}"/>
       <Setter Property="Padding" Value="6,4"/>
+    </Style>
+    <!-- Caixas de escolha no visual do programa (claro e escuro) -->
+    <Style TargetType="ComboBox">
+      <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
+      <Setter Property="Background" Value="{DynamicResource CardBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource InBrBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="10,7"/>
+      <Setter Property="MinHeight" Value="34"/>
+      <Setter Property="SnapsToDevicePixels" Value="True"/>
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBox">
+            <Grid>
+              <ToggleButton Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="bd" Background="{Binding Background, RelativeSource={RelativeSource AncestorType=ComboBox}}" BorderBrush="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType=ComboBox}}" BorderThickness="1" CornerRadius="8">
+                      <Path HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" Data="M0,0 L4.5,4.5 L9,0" Stroke="{DynamicResource SubBrush}" StrokeThickness="1.6"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccHoverBrush}"/></Trigger>
+                      <Trigger Property="IsChecked" Value="True"><Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccBrush}"/></Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <ContentPresenter IsHitTestVisible="False" Margin="{TemplateBinding Padding}" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" VerticalAlignment="Center" HorizontalAlignment="Left" TextElement.Foreground="{TemplateBinding Foreground}" ClipToBounds="True" RecognizesAccessKey="False">
+                <ContentPresenter.Resources><Style TargetType="TextBlock"><Setter Property="TextTrimming" Value="CharacterEllipsis"/><Setter Property="Margin" Value="0,0,22,0"/></Style></ContentPresenter.Resources>
+              </ContentPresenter>
+              <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Slide">
+                <Border Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource InBrBrush}" BorderThickness="1" CornerRadius="8" Margin="0,3,0,0" Padding="4" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                  <ScrollViewer SnapsToDevicePixels="True"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ComboBoxItem">
+      <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
+      <Setter Property="Padding" Value="10,7"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBoxItem">
+            <Border x:Name="bd" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}">
+              <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="bd" Property="Background" Value="{DynamicResource SelBrush}"/></Trigger>
+              <Trigger Property="IsSelected" Value="True"><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
     <Style x:Key="PrimaryBtn" TargetType="Button">
       <Setter Property="Foreground" Value="White"/>
@@ -5014,13 +5075,20 @@ if ($SelfTest) {
                     $el = $win.Content
                     $w = [int]$el.ActualWidth; $hh = [int]$el.ActualHeight
                     $rtb = New-Object System.Windows.Media.Imaging.RenderTargetBitmap($w, $hh, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
-                    $rtb.Render($el)
+                    $dv = New-Object System.Windows.Media.DrawingVisual
+                    $dc = $dv.RenderOpen()
+                    $ret = New-Object System.Windows.Rect(0, 0, $w, $hh)
+                    $dc.DrawRectangle($win.Background, $null, $ret)
+                    $dc.DrawRectangle((New-Object System.Windows.Media.VisualBrush($el)), $null, $ret)
+                    $dc.Close()
+                    $rtb.Render($dv)
                     $enc = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
                     $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($rtb))
                     $fs = [IO.File]::Create((Join-Path $dir "$($pn[1])-$tema.png")); $enc.Save($fs); $fs.Dispose()
                 }
             }
             $script:Cfg.Theme = 'auto'; Apply-Theme; $ui.NavDownload.IsChecked = $true
+            $script:selfLog.Add("INFO  fotos da tela: $((Get-ChildItem $dir -Filter *.png).Count)")
         }
         Self-Step 'novidades (montagem)' { if (@($Novidades.Keys)[0] -ne $AppVersion) { throw "a primeira versão em Novidades não é $AppVersion" } }
         Self-Step 'status' { Handle-Msg @{ T = 'prog'; S = 'teste'; V = 50 }; Handle-Msg @{ T = 'log'; V = 'teste' } }
