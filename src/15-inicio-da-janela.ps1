@@ -212,6 +212,9 @@ if ($SelfTest) {
             $paineis = @(@('NavDownload', '1-baixar'), @('NavMovies', '2-filmes'), @('NavChannels', '3-canais'), @('NavSend', '4-enviar'), @('NavWatch', '5-onde-assistir'), @('NavHistory', '6-historico'), @('NavTutorials', '7-tutoriais'), @('NavSettings', '8-configuracoes'), @('NavOwner', '9-painel-do-dono'))
             $ui.NavOwner.Visibility = 'Visible'
             Handle-OwnerStats @{ T = 'own'; Ok = $true; Lista = @(@{ Versao = 'v1.10.0'; Data = '2026-12-01T10:00:00Z'; Zip = 14; Exe = 6 }, @{ Versao = 'v1.9.0'; Data = '2026-12-01T09:00:00Z'; Zip = 22; Exe = 9 }, @{ Versao = 'v1.8.5'; Data = '2026-11-30T10:00:00Z'; Zip = 19; Exe = 4 }) }
+            try { $ui.OwnList.SelectedIndex = 1 } catch {}
+            try { $ui.TutList.SelectedIndex = 2 } catch {}
+            try { $ui.HistList.SelectedIndex = 0 } catch {}
             foreach ($tema in @('light', 'dark')) {
                 $script:Cfg.Theme = $tema; Apply-Theme
                 foreach ($pn in $paineis) {

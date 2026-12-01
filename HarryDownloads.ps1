@@ -15,6 +15,7 @@ $AppVersion = '1.10.0'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
     '1.10.0' = @(
+        'Listas com a linha selecionada no visual do programa, também no modo escuro.',
         'Perfis de um clique na aba Baixar: Música para o carro, Podcast leve, Vídeo para WhatsApp e Melhor qualidade.',
         'A fila de downloads fica salva: se o computador desligar no meio, ela volta na próxima vez que o programa abrir e continua de onde parou.',
         'Quem instala o programa pela primeira vez vê um passo a passo rápido: pasta, aparência e como baixar.'
@@ -1717,6 +1718,55 @@ try {
         </Setter.Value>
       </Setter>
     </Style>
+    <!-- Linhas das listas: seleção no visual do programa (claro e escuro) -->
+    <Style TargetType="ListViewItem">
+      <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListViewItem">
+            <Border x:Name="bd" Background="Transparent" CornerRadius="6" Padding="0,4" SnapsToDevicePixels="True">
+              <Grid>
+                <GridViewRowPresenter x:Name="gv" Content="{TemplateBinding Content}" Columns="{TemplateBinding GridView.ColumnCollection}" VerticalAlignment="Center"/>
+                <ContentPresenter x:Name="cp" Visibility="Collapsed" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+              </Grid>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="GridView.ColumnCollection" Value="{x:Null}">
+                <Setter TargetName="gv" Property="Visibility" Value="Collapsed"/>
+                <Setter TargetName="cp" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="{DynamicResource SelBrush}"/></Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="{DynamicResource SecBgBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource SecFgBrush}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ListBoxItem">
+      <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Padding" Value="6,4"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Border x:Name="bd" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bd" Property="Background" Value="{DynamicResource SelBrush}"/></Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="{DynamicResource SecBgBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource SecFgBrush}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style x:Key="PrimaryBtn" TargetType="Button">
       <Setter Property="Foreground" Value="White"/>
       <Setter Property="Background" Value="{DynamicResource AccBrush}"/>
@@ -1894,16 +1944,14 @@ try {
                 </Grid>
               </Border>
 
-              <Grid Margin="0,18,0,8">
-                <TextBlock Text="Formato" Style="{StaticResource Label}" Margin="0" VerticalAlignment="Center"/>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                  <TextBlock Text="Um clique:" Foreground="{DynamicResource SubBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"/>
+              <TextBlock Text="Formato" Style="{StaticResource Label}" Margin="0,18,0,6"/>
+              <WrapPanel Margin="0,0,0,10">
+                  <TextBlock Text="Um clique:" Foreground="{DynamicResource SubBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
                   <Button x:Name="ProfCarBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Margin="0,0,6,0" Content="🚗 Música para o carro" ToolTip="MP3 em qualidade máxima (320 kbps)"/>
                   <Button x:Name="ProfPodBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Margin="0,0,6,0" Content="🎙 Podcast leve" ToolTip="MP3 pequeno (128 kbps), bom para falas"/>
                   <Button x:Name="ProfWhatsBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Margin="0,0,6,0" Content="💬 Vídeo para WhatsApp" ToolTip="Vídeo MP4 em 480p, leve para mandar no WhatsApp"/>
                   <Button x:Name="ProfBestBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Content="✨ Melhor qualidade" ToolTip="Vídeo na melhor qualidade disponível"/>
-                </StackPanel>
-              </Grid>
+              </WrapPanel>
               <UniformGrid Columns="3">
                 <RadioButton x:Name="OptVideo" Style="{StaticResource CardOption}" IsChecked="True" Margin="0,0,8,0">
                   <StackPanel>
@@ -2123,11 +2171,11 @@ try {
           <ListView x:Name="OwnList" BorderThickness="0" FontSize="13">
             <ListView.View>
               <GridView>
-                <GridViewColumn Header="Versão" Width="100" DisplayMemberBinding="{Binding Versao}"/>
-                <GridViewColumn Header="Publicada em" Width="140" DisplayMemberBinding="{Binding Data}"/>
-                <GridViewColumn Header="Atualizações (.zip)" Width="150" DisplayMemberBinding="{Binding Zip}"/>
-                <GridViewColumn Header="Instalador (.exe)" Width="140" DisplayMemberBinding="{Binding Exe}"/>
-                <GridViewColumn Header="" Width="260">
+                <GridViewColumn Header="Versão" Width="80" DisplayMemberBinding="{Binding Versao}"/>
+                <GridViewColumn Header="Publicada em" Width="125" DisplayMemberBinding="{Binding Data}"/>
+                <GridViewColumn Header="Atualizações" Width="95" DisplayMemberBinding="{Binding Zip}"/>
+                <GridViewColumn Header="Instalador" Width="85" DisplayMemberBinding="{Binding Exe}"/>
+                <GridViewColumn Header="" Width="170">
                   <GridViewColumn.CellTemplate>
                     <DataTemplate>
                       <Border Height="10" CornerRadius="5" Background="{DynamicResource AccBrush}" HorizontalAlignment="Left" Width="{Binding Barra}"/>
@@ -4948,7 +4996,7 @@ function Handle-OwnerStats($m) {
     $max = 1; foreach ($x in $l) { if ($x.Zip + $x.Exe -gt $max) { $max = $x.Zip + $x.Exe } }
     $rows = foreach ($x in $l) {
         $d = ''; try { $d = ([datetime]$x.Data).ToLocalTime().ToString('dd/MM/yyyy HH:mm') } catch {}
-        [pscustomobject]@{ Versao = $x.Versao; Data = $d; Zip = $x.Zip; Exe = $x.Exe; Barra = [Math]::Max(2, [int](250 * ($x.Zip + $x.Exe) / $max)) }
+        [pscustomobject]@{ Versao = $x.Versao; Data = $d; Zip = $x.Zip; Exe = $x.Exe; Barra = [Math]::Max(2, [int](160 * ($x.Zip + $x.Exe) / $max)) }
     }
     $ui.OwnList.ItemsSource = @($rows)
     $sumZip = ($l | ForEach-Object { $_.Zip } | Measure-Object -Sum).Sum
@@ -5425,6 +5473,9 @@ if ($SelfTest) {
             $paineis = @(@('NavDownload', '1-baixar'), @('NavMovies', '2-filmes'), @('NavChannels', '3-canais'), @('NavSend', '4-enviar'), @('NavWatch', '5-onde-assistir'), @('NavHistory', '6-historico'), @('NavTutorials', '7-tutoriais'), @('NavSettings', '8-configuracoes'), @('NavOwner', '9-painel-do-dono'))
             $ui.NavOwner.Visibility = 'Visible'
             Handle-OwnerStats @{ T = 'own'; Ok = $true; Lista = @(@{ Versao = 'v1.10.0'; Data = '2026-12-01T10:00:00Z'; Zip = 14; Exe = 6 }, @{ Versao = 'v1.9.0'; Data = '2026-12-01T09:00:00Z'; Zip = 22; Exe = 9 }, @{ Versao = 'v1.8.5'; Data = '2026-11-30T10:00:00Z'; Zip = 19; Exe = 4 }) }
+            try { $ui.OwnList.SelectedIndex = 1 } catch {}
+            try { $ui.TutList.SelectedIndex = 2 } catch {}
+            try { $ui.HistList.SelectedIndex = 0 } catch {}
             foreach ($tema in @('light', 'dark')) {
                 $script:Cfg.Theme = $tema; Apply-Theme
                 foreach ($pn in $paineis) {

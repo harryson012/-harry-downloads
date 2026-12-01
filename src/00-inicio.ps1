@@ -15,6 +15,7 @@ $AppVersion = '1.10.0'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
     '1.10.0' = @(
+        'Listas com a linha selecionada no visual do programa, também no modo escuro.',
         'Perfis de um clique na aba Baixar: Música para o carro, Podcast leve, Vídeo para WhatsApp e Melhor qualidade.',
         'A fila de downloads fica salva: se o computador desligar no meio, ela volta na próxima vez que o programa abrir e continua de onde parou.',
         'Quem instala o programa pela primeira vez vê um passo a passo rápido: pasta, aparência e como baixar.'
