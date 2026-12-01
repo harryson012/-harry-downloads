@@ -2401,14 +2401,14 @@ function Apply-Theme {
 }
 
 # ---------- Avisos do Windows ----------
-$script:tray = $null
+$script:trayIcon = $null
 function Show-Toast([string]$title, [string]$text) {
     if (-not $script:Cfg.Notify) { return }
     try {
         Ensure-Tray
         $script:trayOffer = $null
         if ($text.Length -gt 200) { $text = $text.Substring(0, 200) + '...' }
-        $script:tray.ShowBalloonTip(6000, $title, $text, [System.Windows.Forms.ToolTipIcon]::Info)
+        $script:trayIcon.ShowBalloonTip(6000, $title, $text, [System.Windows.Forms.ToolTipIcon]::Info)
     } catch {}
 }
 
@@ -3555,7 +3555,7 @@ $win.Add_Closing({
         [void]$win.Dispatcher.BeginInvoke([Action]{ Hide-ToTray })
         return
     }
-    try { if ($script:tray) { $script:tray.Visible = $false; $script:tray.Dispose() } } catch {}
+    try { if ($script:trayIcon) { $script:trayIcon.Visible = $false; $script:trayIcon.Dispose() } } catch {}
     foreach ($r in @($script:running.Values)) { $p = $r.Sync.Proc; if ($p) { try { Start-Process taskkill.exe -ArgumentList "/PID $($p.Id) /T /F" -WindowStyle Hidden } catch {} } }
     try { $script:HPlayerOn = $false; $ui.HPlayer.Close() } catch {}
     $p = $sync.Proc
@@ -3583,25 +3583,25 @@ function Show-Main {
     } catch {}
 }
 function Ensure-Tray {
-    if ($script:tray) { $script:tray.Visible = $true; return }
-    $script:tray = New-Object System.Windows.Forms.NotifyIcon
+    if ($script:trayIcon) { $script:trayIcon.Visible = $true; return }
+    $script:trayIcon = New-Object System.Windows.Forms.NotifyIcon
     $icoFile = @($IconPath, (Join-Path $AppDir 'HarryDownloads.ico')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-    if ($icoFile) { $script:tray.Icon = New-Object System.Drawing.Icon (New-Object IO.MemoryStream (, [IO.File]::ReadAllBytes($icoFile))) }
-    else { $script:tray.Icon = [System.Drawing.SystemIcons]::Information }
-    $script:tray.Text = 'Harry Downloads'
+    if ($icoFile) { $script:trayIcon.Icon = New-Object System.Drawing.Icon (New-Object IO.MemoryStream (, [IO.File]::ReadAllBytes($icoFile))) }
+    else { $script:trayIcon.Icon = [System.Drawing.SystemIcons]::Information }
+    $script:trayIcon.Text = 'Harry Downloads'
     $menu = New-Object System.Windows.Forms.ContextMenuStrip
     [void]$menu.Items.Add('Abrir o Harry Downloads', $null, { Show-Main })
     [void]$menu.Items.Add('Baixar o link copiado (vídeo)', $null, { Tray-Download 'video' })
     [void]$menu.Items.Add('Baixar o link copiado (MP3)', $null, { Tray-Download 'mp3' })
     [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
     [void]$menu.Items.Add('Sair', $null, { Quit-App })
-    $script:tray.ContextMenuStrip = $menu
-    $script:tray.Add_BalloonTipClicked({
+    $script:trayIcon.ContextMenuStrip = $menu
+    $script:trayIcon.Add_BalloonTipClicked({
         if ($script:trayOffer -and ((Get-Date) - $script:trayOffer.At).TotalSeconds -lt 60) { $o = $script:trayOffer; $script:trayOffer = $null; Quick-Download $o.Url $null }
         else { Show-Main }
     })
-    $script:tray.Add_MouseClick({ param($s, $e) if ($e.Button -eq [System.Windows.Forms.MouseButtons]::Left) { Show-Main } })
-    $script:tray.Visible = $true
+    $script:trayIcon.Add_MouseClick({ param($s, $e) if ($e.Button -eq [System.Windows.Forms.MouseButtons]::Left) { Show-Main } })
+    $script:trayIcon.Visible = $true
 }
 function Get-UiFormat {
     $mode = if ($ui.OptVideo.IsChecked) { 'video' } elseif ($ui.OptMp3.IsChecked) { 'mp3' } else { 'm4a' }
@@ -3620,7 +3620,7 @@ function Quick-Download([string]$url, [string]$mode) {
     Add-QueueItem (New-QItem $url $mode $f.Q $f.Br $false $false $null $null $null $url)
     $tipo = if ($mode -eq 'video') { 'vídeo' } else { $mode.ToUpper() }
     $script:trayOffer = $null
-    if ($script:tray -and -not $win.IsVisible) { try { $script:tray.ShowBalloonTip(4000, 'Download na fila', "Baixando como $tipo. Clique no ícone para acompanhar.", [System.Windows.Forms.ToolTipIcon]::Info) } catch {} }
+    if ($script:trayIcon -and -not $win.IsVisible) { try { $script:trayIcon.ShowBalloonTip(4000, 'Download na fila', "Baixando como $tipo. Clique no ícone para acompanhar.", [System.Windows.Forms.ToolTipIcon]::Info) } catch {} }
 }
 function Tray-Download([string]$mode) {
     $t = ''
@@ -3636,7 +3636,7 @@ function Hide-ToTray {
     if (-not $script:Cfg.TrayTip) {
         $script:Cfg.TrayTip = $true
         try { Save-Config } catch {}
-        try { $script:tray.ShowBalloonTip(8000, 'O Harry Downloads continua aqui', 'Copie um link e eu ofereço o download. Para sair de vez, clique com o botão direito neste ícone e escolha Sair.', [System.Windows.Forms.ToolTipIcon]::Info) } catch {}
+        try { $script:trayIcon.ShowBalloonTip(8000, 'O Harry Downloads continua aqui', 'Copie um link e eu ofereço o download. Para sair de vez, clique com o botão direito neste ícone e escolha Sair.', [System.Windows.Forms.ToolTipIcon]::Info) } catch {}
     }
 }
 $script:trayClip = ''
@@ -3644,7 +3644,7 @@ $script:trayOffer = $null
 $trayTimer = New-Object System.Windows.Threading.DispatcherTimer
 $trayTimer.Interval = [TimeSpan]::FromMilliseconds(1500)
 $trayTimer.Add_Tick({
-    if ($win.IsVisible -or -not $script:Cfg.ClipWatch -or -not $script:tray) { return }
+    if ($win.IsVisible -or -not $script:Cfg.ClipWatch -or -not $script:trayIcon) { return }
     $t = ''
     try { $t = "$([Windows.Clipboard]::GetText())".Trim() } catch { return }
     if (-not $t -or $t -eq $script:trayClip) { return }
@@ -3655,7 +3655,7 @@ $trayTimer.Add_Tick({
     $f = Get-UiFormat
     $tipo = if ($site -eq 'Spotify' -or ($site -eq 'SoundCloud' -and $f.Mode -eq 'video')) { 'MP3' } elseif ($f.Mode -eq 'video') { 'vídeo' } else { $f.Mode.ToUpper() }
     $script:trayOffer = @{ Url = $t; At = Get-Date }
-    try { $script:tray.ShowBalloonTip(10000, "Link do $site copiado", "Clique aqui para baixar como $tipo.", [System.Windows.Forms.ToolTipIcon]::Info) } catch {}
+    try { $script:trayIcon.ShowBalloonTip(10000, "Link do $site copiado", "Clique aqui para baixar como $tipo.", [System.Windows.Forms.ToolTipIcon]::Info) } catch {}
 })
 $trayTimer.Start()
 
@@ -3912,7 +3912,7 @@ $ui.AccentBox.Add_SelectionChanged({ $script:Cfg.Accent = $accKeys[[Math]::Max(0
 $ui.TrayChk.IsChecked = [bool]$script:Cfg.TrayClose
 $ui.TrayChk.Add_Click({
     $script:Cfg.TrayClose = [bool]$ui.TrayChk.IsChecked; Save-Config
-    if ($script:Cfg.TrayClose) { Ensure-Tray } elseif ($script:tray -and -not $script:Cfg.Notify) { $script:tray.Visible = $false }
+    if ($script:Cfg.TrayClose) { Ensure-Tray } elseif ($script:trayIcon -and -not $script:Cfg.Notify) { $script:trayIcon.Visible = $false }
 })
 $ui.AutostartChk.IsChecked = [bool]$script:Cfg.Autostart
 $ui.AutostartChk.Add_Click({
@@ -4148,6 +4148,14 @@ if ($SelfTest) {
             $ui.HPCloseBtn.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent)))
         }
         Self-Step 'relógio' { Ensure-Tray; $win.Hide(); Show-Main }
+        Self-Step 'baixar pelo relógio' {
+            Quick-Download 'https://vimeo.com/76979871' 'video'
+            $q = @($script:queue | Where-Object { $_.Url -eq 'https://vimeo.com/76979871' })
+            if ($q.Count -ne 1) { throw 'o link não entrou na fila' }
+            [void]$script:queue.Remove($q[0])
+            $script:trayClip = 'x'; Set-Clipboard -Value 'https://www.tiktok.com/@a/video/1' -ErrorAction SilentlyContinue
+        }
+        Self-Step 'abrir com o Windows' { Set-Autostart $true; if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Startup')) "$AppName.lnk"))) { throw 'atalho não criado' }; Set-Autostart $false }
         Self-Step 'novidades (montagem)' { if (@($Novidades.Keys)[0] -ne $AppVersion) { throw "a primeira versão em Novidades não é $AppVersion" } }
         Self-Step 'status' { Handle-Msg @{ T = 'prog'; S = 'teste'; V = 50 }; Handle-Msg @{ T = 'log'; V = 'teste' } }
         $out = Join-Path $env:TEMP 'harry-selftest.txt'
