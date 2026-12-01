@@ -1895,7 +1895,7 @@ try {
 
   <Grid>
     <Grid.ColumnDefinitions>
-      <ColumnDefinition Width="230"/>
+      <ColumnDefinition Width="244"/>
       <ColumnDefinition/>
     </Grid.ColumnDefinitions>
 
@@ -2052,7 +2052,7 @@ try {
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="📁  Salvar em" FontWeight="SemiBold"/>
+                <TextBlock FontWeight="SemiBold"><Run Text="&#xE8B7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="{DynamicResource SecFgBrush}"/><Run Text="   Salvar em"/></TextBlock>
                 <TextBlock x:Name="FolderText" Foreground="{DynamicResource SubBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
               </StackPanel>
               <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
@@ -2066,7 +2066,7 @@ try {
 
           <Border x:Name="QueueCard" Style="{StaticResource Card}" Margin="0,14,0,0" Padding="14" Visibility="Collapsed">
             <StackPanel>
-              <TextBlock Text="📋  Fila de downloads" Style="{StaticResource Label}" Margin="6,0,0,8"/>
+              <TextBlock Style="{StaticResource Label}" Margin="6,0,0,8"><Run Text="&#xE8FD;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="{DynamicResource SecFgBrush}"/><Run Text="   Fila de downloads"/></TextBlock>
               <ListView x:Name="QueueList" BorderThickness="0" FontSize="13" MaxHeight="260">
                 <ListView.View>
                   <GridView>
@@ -2555,14 +2555,14 @@ try {
           <TextBlock Text="Configurações" Style="{StaticResource H1}" Margin="0,0,0,18"/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
-              <TextBlock Text="📁  Pasta de downloads" Style="{StaticResource Label}"/>
+              <TextBlock Style="{StaticResource Label}"><Run Text="&#xE8B7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="{DynamicResource SecFgBrush}"/><Run Text="   Pasta de downloads"/></TextBlock>
               <TextBlock x:Name="SetFolderText" Style="{StaticResource Sub}"/>
               <Button x:Name="SetFolderBtn" Style="{StaticResource SecondaryBtn}" Content="Alterar pasta" HorizontalAlignment="Left" Margin="0,10,0,0"/>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource Card}" Margin="0,14,0,0">
             <StackPanel>
-              <TextBlock Text="⬇  Downloads" Style="{StaticResource Label}"/>
+              <TextBlock Style="{StaticResource Label}"><Run Text="&#xE896;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="{DynamicResource SecFgBrush}"/><Run Text="   Downloads"/></TextBlock>
               <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                 <TextBlock Text="Baixar ao mesmo tempo:" VerticalAlignment="Center" Margin="0,0,10,0"/>
                 <ComboBox x:Name="ParallelBox" Width="200" Padding="8,6">
@@ -2577,14 +2577,14 @@ try {
           </Border>
           <Border Style="{StaticResource Card}" Margin="0,14,0,0" Visibility="Collapsed">
             <StackPanel>
-              <TextBlock Text="🔄  Ferramentas" Style="{StaticResource Label}"/>
+              <TextBlock Style="{StaticResource Label}"><Run Text="&#xE895;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="{DynamicResource SecFgBrush}"/><Run Text="   Ferramentas"/></TextBlock>
               <TextBlock Style="{StaticResource Sub}" Text="O Harry Downloads usa o yt-dlp, o Deno e o FFmpeg (gratuitos e de código aberto). Eles são baixados sozinhos e atualizados ao abrir o programa. Se os downloads começarem a falhar, clique abaixo."/>
               <Button x:Name="UpdateToolsBtn" Style="{StaticResource SecondaryBtn}" Content="Atualizar ferramentas agora" HorizontalAlignment="Left" Margin="0,10,0,0"/>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource Card}" Margin="0,14,0,0" Visibility="Collapsed">
             <StackPanel>
-              <TextBlock Text="💬  Legendas em português (OpenSubtitles)" Style="{StaticResource Label}"/>
+              <TextBlock Style="{StaticResource Label}"><Run Text="&#xE7F0;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="{DynamicResource SecFgBrush}"/><Run Text="   Legendas em português (OpenSubtitles)"/></TextBlock>
               <TextBlock Style="{StaticResource Sub}" Text="Quando um filme não tiver legenda no acervo, o Harry Downloads busca uma em português no OpenSubtitles.com e baixa junto. Para isso é preciso uma chave de API gratuita: crie uma conta no site, abra a página de API (consumers) e crie uma chave. Usuário e senha são opcionais, mas aumentam o limite diário de downloads."/>
               <Button x:Name="OsSiteBtn" Style="{StaticResource SecondaryBtn}" Content="🌐  Criar conta e chave grátis no OpenSubtitles" HorizontalAlignment="Left" Margin="0,10,0,14"/>
               <TextBlock Text="Chave de API" Style="{StaticResource Label}"/>
@@ -2603,7 +2603,7 @@ try {
           </Border>
           <Border Style="{StaticResource Card}" Margin="0,14,0,0" Visibility="Collapsed">
             <StackPanel>
-              <TextBlock Text="📺  Onde assistir (TMDB)" Style="{StaticResource Label}"/>
+              <TextBlock Style="{StaticResource Label}"><Run Text="&#xE7F4;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="{DynamicResource SecFgBrush}"/><Run Text="   Onde assistir (TMDB)"/></TextBlock>
               <TextBlock Style="{StaticResource Sub}" Text="Para a seção Onde assistir mostrar os serviços aqui dentro, é preciso uma chave gratuita do TMDB (The Movie Database): crie uma conta no site, abra Configurações > API e copie a 'Chave da API' ou o 'Token de leitura'. Sem a chave, o botão Abrir no JustWatch continua funcionando."/>
               <Button x:Name="TmdbSiteBtn" Style="{StaticResource SecondaryBtn}" Content="🌐  Criar conta e chave grátis no TMDB" HorizontalAlignment="Left" Margin="0,10,0,14"/>
               <TextBlock Text="Chave da API ou token de leitura" Style="{StaticResource Label}"/>
@@ -2616,7 +2616,7 @@ try {
           </Border>
           <Border Style="{StaticResource Card}" Margin="0,14,0,0">
             <StackPanel>
-              <TextBlock Text="⬆  Atualizações" Style="{StaticResource Label}"/>
+              <TextBlock Style="{StaticResource Label}"><Run Text="&#xE895;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="{DynamicResource SecFgBrush}"/><Run Text="   Atualizações"/></TextBlock>
               <TextBlock x:Name="UpdateText" Style="{StaticResource Sub}"/>
               <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                 <Button x:Name="CheckUpdateBtn" Style="{StaticResource SecondaryBtn}" Content="Procurar atualização agora"/>
@@ -2628,7 +2628,7 @@ try {
           </Border>
           <Border Style="{StaticResource Card}" Margin="0,14,0,0">
             <StackPanel>
-              <TextBlock Text="🎨  Aparência e avisos" Style="{StaticResource Label}"/>
+              <TextBlock Style="{StaticResource Label}"><Run Text="&#xE790;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="{DynamicResource SecFgBrush}"/><Run Text="   Aparência e avisos"/></TextBlock>
               <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                 <TextBlock Text="Tema:" VerticalAlignment="Center" Margin="0,0,10,0"/>
                 <ComboBox x:Name="ThemeBox" Width="200" Padding="8,6">
@@ -2658,7 +2658,7 @@ try {
           </Border>
           <Border Style="{StaticResource Card}" Margin="0,14,0,0" Visibility="Collapsed">
             <StackPanel>
-              <TextBlock Text="🌐  Atualização pela internet (GitHub)" Style="{StaticResource Label}"/>
+              <TextBlock Style="{StaticResource Label}"><Run Text="&#xE774;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="{DynamicResource SecFgBrush}"/><Run Text="   Atualização pela internet (GitHub)"/></TextBlock>
               <TextBlock Style="{StaticResource Sub}" Text="O programa verifica se há uma versão nova publicada no GitHub e se atualiza sozinho, sem você precisar baixar o .zip."/>
               <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                 <Button x:Name="GhSaveBtn" Style="{StaticResource PrimaryBtn}" Content="🔄  Verificar atualizações agora"/>
@@ -2668,7 +2668,7 @@ try {
           </Border>
           <Border Style="{StaticResource Card}" Margin="0,14,0,0">
             <StackPanel>
-              <TextBlock Text="💾  Backup" Style="{StaticResource Label}"/>
+              <TextBlock Style="{StaticResource Label}"><Run Text="&#xE74E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="{DynamicResource SecFgBrush}"/><Run Text="   Backup"/></TextBlock>
               <TextBlock Style="{StaticResource Sub}" Text="Guarde o histórico, os canais seguidos e as suas preferências em um arquivo, para ter uma cópia ou levar para outro computador."/>
               <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                 <Button x:Name="BackupSaveBtn" Style="{StaticResource SecondaryBtn}" Content="💾  Salvar backup..."/>
@@ -2678,7 +2678,7 @@ try {
           </Border>
           <Border Style="{StaticResource Card}" Margin="0,14,0,0">
             <StackPanel>
-              <TextBlock Text="ℹ  Sobre" Style="{StaticResource Label}"/>
+              <TextBlock Style="{StaticResource Label}"><Run Text="&#xE946;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="{DynamicResource SecFgBrush}"/><Run Text="   Sobre"/></TextBlock>
               <TextBlock x:Name="AboutText" Style="{StaticResource Sub}"/>
               <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                 <Button x:Name="SetReportBtn" Style="{StaticResource SecondaryBtn}" Content="🩺  Gerar relatório de erro"/>
