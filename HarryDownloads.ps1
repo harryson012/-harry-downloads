@@ -10,9 +10,12 @@
 param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest)
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.8.2'
+$AppVersion = '1.8.3'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.8.3' = @(
+        'Envio de arquivos mais resistente: se um serviço de envio estiver bloqueado pelo antivírus ou pela rede, o programa tenta outros (Temp.sh, Litterbox, tmpfiles.org) e avisa por qual enviou.'
+    )
     '1.8.2' = @(
         'Corrigido o envio de arquivos com vírgula ou acento no nome, quando a conexão segura do Windows falha.'
     )
@@ -1038,12 +1041,15 @@ function Send-MultipartDeno([string]$url, $fields, [string]$fileField, [string]$
         $el = @(($errTask.Result -replace '\x1b\[[0-9;]*m', '') -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
         $e = ($el | Where-Object { $_ -match '^(error|Uncaught|TypeError|NotCapable|NotFound|PermissionDenied)' } | Select-Object -First 1)
         if (-not $e) { $e = ($el | Select-Object -First 1) }
+        $causa = ($el | Where-Object { $_ -match 'Caused by|client error|dns|certificate|certificado|tls|connection|conex|os error|refused|reset' } | Select-Object -First 2) -join ' '
+        if ($causa) { $e = "$e ($causa)" }
         throw "Não foi possível enviar: $e"
     }
     if ($status -ge 400) { throw "O serviço de envio deu erro ($status)." }
     return $resp
 }
 function Send-Upload([string]$url, $fields, [string]$fileField, [string]$path, [string]$label) {
+    if ($env:HARRY_FAIL_HOSTS -and ($env:HARRY_FAIL_HOSTS -split ',') -contains ([Uri]$url).Host) { throw 'bloqueado (teste)' }
     if ($env:HARRY_FORCE_DENO -eq '1') { return (Send-MultipartDeno $url $fields $fileField $path $label) }
     try { return (Send-Multipart $url $fields $fileField $path $label) }
     catch {
@@ -1100,29 +1106,57 @@ try {
     if ($Service -eq 'litterbox' -and $tam -gt 1GB) { throw 'Para links de 1 hora a 3 dias, o limite é 1 GB. Escolha a opção "Sem prazo fixo", que não tem limite de tamanho.' }
     $label = "Enviando $([IO.Path]::GetFileName($arquivo))..."
     $link = $null; $servico = ''; $aviso = ''
-    if ($Service -eq 'litterbox') {
+    # Serviços de envio, em ordem. Se um estiver bloqueado (antivírus, rede) ou fora do ar, tenta o próximo.
+    $todosServ = @(
+        @{ Id = 'gofile'; Nome = 'Gofile'; Max = [double]::MaxValue; Time = '' }
+        @{ Id = 'tempsh'; Nome = 'Temp.sh'; Max = 2GB; Time = '72h' }
+        @{ Id = 'litterbox'; Nome = 'Litterbox'; Max = 1GB; Time = $(if ($Service -eq 'litterbox' -and $Time) { $Time } else { '72h' }) }
+        @{ Id = 'tmpfiles'; Nome = 'tmpfiles.org'; Max = 100MB; Time = '1h' }
+    )
+    $ordem = if ($Service -eq 'litterbox') { @('litterbox', 'tempsh', 'gofile', 'tmpfiles') } else { @('gofile', 'tempsh', 'litterbox', 'tmpfiles') }
+    $falhas = @()
+    foreach ($id in $ordem) {
+        $sv = $todosServ | Where-Object { $_.Id -eq $id } | Select-Object -First 1
+        if ($tam -gt $sv.Max) { continue }
+        if ($falhas.Count -gt 0) { Send @{ T = 'xprog'; V = 0; S = "Tentando outro serviço de envio ($($sv.Nome))..." } }
         try {
-            $txt = Send-Upload 'https://litterbox.catbox.moe/resources/internals/api.php' ([ordered]@{ reqtype = 'fileupload'; time = $Time }) 'fileToUpload' $arquivo $label
-            $txt = "$txt".Trim()
-            if ($txt -notmatch '^https?://\S+$') { throw "O serviço de envio recusou o arquivo: $txt" }
-            $link = $txt; $servico = 'Litterbox'
+            switch ($id) {
+                'gofile' {
+                    $txt = Send-Upload 'https://upload.gofile.io/uploadfile' @{} 'file' $arquivo $label
+                    $j = $txt | ConvertFrom-Json
+                    if ("$($j.status)" -ne 'ok') { throw "respondeu: $($j.status)" }
+                    $link = "$($j.data.downloadPage)"
+                    if (-not $link -and $j.data.parentFolderCode) { $link = "https://gofile.io/d/$($j.data.parentFolderCode)" }
+                }
+                'tempsh' {
+                    $txt = "$(Send-Upload 'https://temp.sh/upload' @{} 'file' $arquivo $label)".Trim()
+                    if ($txt -match '^https?://\S+$') { $link = $txt } else { throw "respondeu: $($txt.Substring(0, [Math]::Min(80, $txt.Length)))" }
+                }
+                'litterbox' {
+                    $txt = "$(Send-Upload 'https://litterbox.catbox.moe/resources/internals/api.php' ([ordered]@{ reqtype = 'fileupload'; time = $sv.Time }) 'fileToUpload' $arquivo $label)".Trim()
+                    if ($txt -match '^https?://\S+$') { $link = $txt } else { throw "respondeu: $($txt.Substring(0, [Math]::Min(80, $txt.Length)))" }
+                }
+                'tmpfiles' {
+                    $j = (Send-Upload 'https://tmpfiles.org/api/v1/upload' @{} 'file' $arquivo $label) | ConvertFrom-Json
+                    $link = "$($j.data.url)"
+                    if ($link -notmatch '^https?://') { throw 'não devolveu o link' }
+                }
+            }
+            if (-not $link) { throw 'não devolveu o link' }
+            $servico = $sv.Nome
+            $Time = $sv.Time
+            break
         } catch {
             if ($sync.Cancel) { throw }
-            # O serviço de links com prazo não respondeu: envia pelo Gofile (sem prazo fixo)
-            $aviso = 'O serviço de links com prazo não respondeu agora, então o arquivo foi enviado sem prazo fixo.'
-            $Time = ''
-            Send @{ T = 'xprog'; V = 0; S = 'O serviço de links com prazo não respondeu. Enviando sem prazo fixo...' }
+            $link = $null
+            $falhas += "$($sv.Nome): $($_.Exception.Message)"
         }
     }
     if (-not $link) {
-        $txt = Send-Upload 'https://upload.gofile.io/uploadfile' @{} 'file' $arquivo $label
-        $j = $txt | ConvertFrom-Json
-        if ("$($j.status)" -ne 'ok') { throw "O serviço de envio respondeu: $($j.status)" }
-        $link = "$($j.data.downloadPage)"
-        if (-not $link -and $j.data.parentFolderCode) { $link = "https://gofile.io/d/$($j.data.parentFolderCode)" }
-        if (-not $link) { throw 'O serviço de envio não devolveu o link.' }
-        $servico = 'Gofile'
+        throw ("Nenhum serviço de envio conseguiu receber o arquivo. Isso costuma acontecer quando o antivírus ou a rede bloqueia sites de compartilhamento de arquivos.`n" + ($falhas -join "`n"))
     }
+    $pedido = if ($Service -eq 'litterbox') { 'com prazo' } else { 'sem prazo fixo' }
+    if ($falhas.Count -gt 0) { $aviso = "O serviço principal não respondeu; o arquivo foi enviado pelo $servico (link $(if ($Time) { "válido por $($Time -replace 'h', ' horas')" } else { 'sem prazo fixo' }), em vez de $pedido)." }
     Send @{ T = 'xdone'; Ok = $true; Link = $link; Name = [IO.Path]::GetFileName($arquivo); Size = $tam; Service = $servico; Time = $Time; Aviso = $aviso }
 } catch {
     $m = $_.Exception.Message
@@ -4794,7 +4828,7 @@ if ($SelfTest) {
                 $left = @($script:queue | Where-Object { $_.State -in @('pending', 'running') }).Count
                 if ($left -gt 0 -and ((Get-Date) - $script:netStart).TotalMinutes -lt 8) { return }
                 # depois dos downloads: envia o MP3 baixado pelos dois serviços de envio
-                if (-not $script:netX) { $script:netX = @(@('gofile', '', ''), @('gofile', '', 'deno'), @('gofile', '', 'deno-nome')); $script:netXi = 0 }
+                if (-not $script:netX) { $script:netX = @(@('gofile', '', ''), @('gofile', '', 'deno-nome'), @('gofile', '', 'bloq'), @('gofile', '', 'bloq2')); $script:netXi = 0 }
                 if ($script:sending -and ((Get-Date) - $script:netStart).TotalMinutes -lt 12) { return }
                 if ($script:netXi -gt 0) { $script:selfLog.Add("ENVIO $($script:netX[$script:netXi - 1][0]) $($script:netX[$script:netXi - 1][2]): $($ui.SendStatus.Text) | link: $(if ($ui.SendResult.Visibility -eq 'Visible') { $ui.SendLink.Text } else { '-' })") }
                 if ($script:netXi -lt $script:netX.Count) {
@@ -4803,6 +4837,7 @@ if ($SelfTest) {
                         $o = $script:netX[$script:netXi]; $script:netXi++
                         $ui.SendResult.Visibility = 'Collapsed'
                         $env:HARRY_FORCE_DENO = if ($o[2] -like 'deno*') { '1' } else { '' }
+                        $env:HARRY_FAIL_HOSTS = switch ($o[2]) { 'bloq' { 'upload.gofile.io' } 'bloq2' { 'upload.gofile.io,temp.sh' } default { '' } }
                         $arq = $mp3.FullName
                         if ($o[2] -eq 'deno-nome') { $d = Join-Path $env:TEMP 'Músicas, ção'; New-Item -ItemType Directory -Force -Path $d | Out-Null; $arq = Join-Path $d 'Olá, canção (teste) ção.mp3'; Copy-Item -LiteralPath $mp3.FullName -Destination $arq -Force }
                         Start-Transfer @($arq) $o[0] $o[1] 'teste'
