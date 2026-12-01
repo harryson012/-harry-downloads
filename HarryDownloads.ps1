@@ -8,11 +8,18 @@
     Ou simplesmente dê dois cliques em "Instalar Harry Downloads.bat".
 #>
 param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest)
+$script:t0 = [Diagnostics.Stopwatch]::StartNew()
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.8.5'
+$AppVersion = '1.9.0'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.9.0' = @(
+        'Botão Usar no Canva no Histórico: abre o Canva e deixa o arquivo pronto para colocar no seu design.',
+        'Enviar arquivos: prévia das fotos e vídeos escolhidos, e prazos que funcionam de verdade (sem prazo, 3 dias ou 1 hora).',
+        'Relatar erro no GitHub: um clique abre o relato já preenchido com os detalhes técnicos (sem dados pessoais).',
+        'O programa abre mais rápido: as partes internas ficam prontas depois da primeira vez.'
+    )
     '1.8.5' = @(
         'No menu, Filmes e séries livres subiu para logo abaixo de Baixar vídeos e músicas, e Enviar arquivos foi para o lugar dele.'
     )
@@ -1078,7 +1085,6 @@ try {
     if ($paths.Count -eq 0) { throw 'Nenhum arquivo encontrado. Eles podem ter sido movidos ou apagados.' }
     $bloqueados = @('.exe', '.scr', '.cpl', '.jar', '.doc', '.docx', '.bat', '.cmd', '.msi', '.ps1', '.vbs', '.js')
     $precisaZip = $paths.Count -gt 1 -or (Test-Path -LiteralPath $paths[0] -PathType Container)
-    if (-not $precisaZip -and $Service -eq 'litterbox' -and ([IO.Path]::GetExtension($paths[0]).ToLowerInvariant() -in $bloqueados)) { $precisaZip = $true }
     $arquivo = $paths[0]
     if ($precisaZip) {
         Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
@@ -1113,17 +1119,17 @@ try {
         $arquivo = $tmpZip
     }
     $tam = (Get-Item -LiteralPath $arquivo).Length
-    if ($Service -eq 'litterbox' -and $tam -gt 1GB) { throw 'Para links de 1 hora a 3 dias, o limite é 1 GB. Escolha a opção "Sem prazo fixo", que não tem limite de tamanho.' }
+    if ($Service -eq 'tempsh' -and $tam -gt 2GB) { throw 'Para links de 3 dias, o limite é 2 GB. Escolha a opção "Sem prazo fixo", que não tem limite de tamanho.' }
+    if ($Service -eq 'tmpfiles' -and $tam -gt 100MB) { throw 'Para links de 1 hora, o limite é 100 MB. Escolha outra opção de prazo.' }
     $label = "Enviando $([IO.Path]::GetFileName($arquivo))..."
     $link = $null; $servico = ''; $aviso = ''
     # Serviços de envio, em ordem. Se um estiver bloqueado (antivírus, rede) ou fora do ar, tenta o próximo.
     $todosServ = @(
         @{ Id = 'gofile'; Nome = 'Gofile'; Max = [double]::MaxValue; Time = '' }
         @{ Id = 'tempsh'; Nome = 'Temp.sh'; Max = 2GB; Time = '72h' }
-        @{ Id = 'litterbox'; Nome = 'Litterbox'; Max = 1GB; Time = $(if ($Service -eq 'litterbox' -and $Time) { $Time } else { '72h' }) }
         @{ Id = 'tmpfiles'; Nome = 'tmpfiles.org'; Max = 100MB; Time = '1h' }
     )
-    $ordem = if ($Service -eq 'litterbox') { @('litterbox', 'tempsh', 'gofile', 'tmpfiles') } else { @('gofile', 'tempsh', 'litterbox', 'tmpfiles') }
+    $ordem = switch ($Service) { 'tempsh' { @('tempsh', 'gofile', 'tmpfiles') } 'tmpfiles' { @('tmpfiles', 'tempsh', 'gofile') } default { @('gofile', 'tempsh', 'tmpfiles') } }
     $falhas = @()
     foreach ($id in $ordem) {
         $sv = $todosServ | Where-Object { $_.Id -eq $id } | Select-Object -First 1
@@ -1140,10 +1146,6 @@ try {
                 }
                 'tempsh' {
                     $txt = "$(Send-Upload 'https://temp.sh/upload' @{} 'file' $arquivo $label)".Trim()
-                    if ($txt -match '^https?://\S+$') { $link = $txt } else { throw "respondeu: $($txt.Substring(0, [Math]::Min(80, $txt.Length)))" }
-                }
-                'litterbox' {
-                    $txt = "$(Send-Upload 'https://litterbox.catbox.moe/resources/internals/api.php' ([ordered]@{ reqtype = 'fileupload'; time = $sv.Time }) 'fileToUpload' $arquivo $label)".Trim()
                     if ($txt -match '^https?://\S+$') { $link = $txt } else { throw "respondeu: $($txt.Substring(0, [Math]::Min(80, $txt.Length)))" }
                 }
                 'tmpfiles' {
@@ -1165,7 +1167,7 @@ try {
     if (-not $link) {
         throw ("Nenhum serviço de envio conseguiu receber o arquivo. Isso costuma acontecer quando o antivírus ou a rede bloqueia sites de compartilhamento de arquivos.`n" + ($falhas -join "`n"))
     }
-    $pedido = if ($Service -eq 'litterbox') { 'com prazo' } else { 'sem prazo fixo' }
+    $pedido = switch ($Service) { 'tempsh' { 'link de 3 dias' } 'tmpfiles' { 'link de 1 hora' } default { 'sem prazo fixo' } }
     if ($falhas.Count -gt 0) { $aviso = "O serviço principal não respondeu; o arquivo foi enviado pelo $servico (link $(if ($Time) { "válido por $($Time -replace 'h', ' horas')" } else { 'sem prazo fixo' }), em vez de $pedido)." }
     Send @{ T = 'xdone'; Ok = $true; Link = $link; Name = [IO.Path]::GetFileName($arquivo); Size = $tam; Service = $servico; Time = $Time; Aviso = $aviso }
 } catch {
@@ -1534,8 +1536,9 @@ if (-not $SelfTest -and -not $Diagnose) {
 }
 $script:showEvent = $null
 try { $script:showEvent = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::AutoReset, 'HarryDownloads.Mostrar') } catch {}
-try {
-    Add-Type -TypeDefinition @"
+# Tipos usados pela janela. Compilar leva alguns segundos, então o resultado fica
+# guardado e só é refeito quando o código muda (abre mais rápido da segunda vez em diante).
+$HarryTypesCode = @"
 using System.ComponentModel;
 public class HarryItem : INotifyPropertyChanged {
     string _title = "", _status = "Aguardando"; double _pct = 0;
@@ -1565,18 +1568,36 @@ public class HarryPick : INotifyPropertyChanged {
     public bool On { get { return _on; } set { _on = value; var h = PropertyChanged; if (h != null) h(this, new PropertyChangedEventArgs("On")); } }
     public event PropertyChangedEventHandler PropertyChanged;
 }
+namespace HarryNative {
+    using System;
+    using System.Runtime.InteropServices;
+    public static class Win {
+        [DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();
+        [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string id);
+        [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
+    }
+}
 "@
-} catch {}
-
+function Import-HarryTypes {
+    if ('HarryItem' -as [type]) { return }
+    $hash = [BitConverter]::ToString((New-Object Security.Cryptography.SHA1Managed).ComputeHash([Text.Encoding]::UTF8.GetBytes($HarryTypesCode))).Replace('-', '').Substring(0, 12)
+    $dir = Join-Path $AppDir 'cache'
+    $dll = Join-Path $dir "HarryTypes-$hash.dll"
+    try {
+        if (Test-Path -LiteralPath $dll) { Add-Type -Path $dll; return }
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        Get-ChildItem -LiteralPath $dir -Filter 'HarryTypes-*.dll' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+        Add-Type -TypeDefinition $HarryTypesCode -OutputAssembly $dll -OutputType Library
+        Add-Type -Path $dll
+    } catch {
+        if (-not ('HarryItem' -as [type])) { Add-Type -TypeDefinition $HarryTypesCode }
+    }
+}
+try { Import-HarryTypes } catch {}
 # Esconde a janela preta do PowerShell e faz a barra de tarefas usar o ícone do
 # Harry Downloads (em vez do ícone do PowerShell) enquanto o programa estiver aberto
 try {
-    Add-Type -Name Win -Namespace HarryNative -MemberDefinition @"
-[DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();
-[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
-[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string id);
-[DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
-"@
     if (-not $Diagnose) { [void][HarryNative.Win]::ShowWindow([HarryNative.Win]::GetConsoleWindow(), 0) }
     [void][HarryNative.Win]::SetCurrentProcessExplicitAppUserModelID('HarryDownloads.App')
 } catch {}
@@ -1915,7 +1936,10 @@ try {
 
           <Expander Header="Detalhes técnicos" Margin="0,18,0,0" Foreground="{DynamicResource SubBrush}">
             <StackPanel>
-            <Button x:Name="ReportBtn" Style="{StaticResource SecondaryBtn}" Content="🩺  Gerar relatório de erro (para enviar ao suporte)" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+              <Button x:Name="ReportBtn" Style="{StaticResource SecondaryBtn}" Content="🩺  Gerar relatório de erro (para enviar ao suporte)"/>
+              <Button x:Name="GhReportBtn" Style="{StaticResource SecondaryBtn}" Content="🐞  Relatar erro no GitHub" Margin="8,0,0,0"/>
+            </StackPanel>
             <TextBox x:Name="LogBox" Height="170" Margin="0,8,0,0" IsReadOnly="True" FontFamily="Consolas" FontSize="12"
                      TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Background="{DynamicResource CardBrush}" Foreground="{DynamicResource InkBrush}" BorderBrush="{DynamicResource LineBrush}" Padding="8"/>
             </StackPanel>
@@ -1962,6 +1986,7 @@ try {
         <WrapPanel Grid.Row="2" Margin="0,12,0,0">
           <Button x:Name="HPlayBtn" Style="{StaticResource PrimaryBtn}" Content="▶  Tocar aqui" Margin="0,0,8,0"/>
           <Button x:Name="HOpenBtn" Style="{StaticResource SecondaryBtn}" Content="📄  Abrir arquivo" Margin="0,0,8,0"/>
+          <Button x:Name="HCanvaBtn" Style="{StaticResource SecondaryBtn}" Content="🎨  Usar no Canva" Margin="0,0,8,0"/>
           <Button x:Name="HFolderBtn" Style="{StaticResource SecondaryBtn}" Content="📂  Mostrar na pasta" Margin="0,0,8,0"/>
           <Button x:Name="HAgainBtn" Style="{StaticResource SecondaryBtn}" Content="⬇  Baixar de novo" Margin="0,0,8,0"/>
           <Button x:Name="HRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Remover do histórico" Margin="0,0,8,0"/>
@@ -2001,7 +2026,16 @@ try {
                 <Button x:Name="SendAddFilesBtn" Style="{StaticResource SecondaryBtn}" Content="➕  Adicionar arquivos"/>
                 <Button x:Name="SendAddFolderBtn" Style="{StaticResource SecondaryBtn}" Content="📂  Adicionar pasta" Margin="8,0,0,0"/>
               </StackPanel>
-              <ListBox x:Name="SendList" Height="120" DisplayMemberPath="Texto" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}" Background="Transparent" Foreground="{DynamicResource InkBrush}"/>
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <ListBox x:Name="SendList" Height="120" DisplayMemberPath="Texto" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}" Background="Transparent" Foreground="{DynamicResource InkBrush}"/>
+                <Border Grid.Column="1" Width="170" Height="120" Margin="10,0,0,0" CornerRadius="8" Background="{DynamicResource SelBrush}" ClipToBounds="True">
+                  <Grid>
+                    <TextBlock x:Name="SendThumbText" Text="Clique num item&#x0a;para ver a prévia" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource SubBrush}" FontSize="12"/>
+                    <Image x:Name="SendThumb" Stretch="Uniform"/>
+                  </Grid>
+                </Border>
+              </Grid>
               <Grid Margin="0,8,0,0">
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <TextBlock x:Name="SendTotal" Style="{StaticResource Sub}" VerticalAlignment="Center" Text="Nenhum arquivo escolhido."/>
@@ -2019,10 +2053,8 @@ try {
               <TextBlock Text="Por quanto tempo o link fica disponível" Style="{StaticResource Label}" Margin="0,14,0,6"/>
               <ComboBox x:Name="SendTime" Width="460" HorizontalAlignment="Left" Padding="8,6">
                 <ComboBoxItem Content="Sem prazo fixo e sem limite de tamanho (sai do ar se ficar muito tempo sem downloads)" IsSelected="True"/>
-                <ComboBoxItem Content="3 dias (até 1 GB)"/>
-                <ComboBoxItem Content="1 dia (até 1 GB)"/>
-                <ComboBoxItem Content="12 horas (até 1 GB)"/>
-                <ComboBoxItem Content="1 hora (até 1 GB)"/>
+                <ComboBoxItem Content="3 dias (até 2 GB)"/>
+                <ComboBoxItem Content="1 hora (até 100 MB)"/>
               </ComboBox>
               <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
                 <Button x:Name="SendBtn" Style="{StaticResource PrimaryBtn}" Content="📤   Enviar e gerar o link"/>
@@ -2030,7 +2062,7 @@ try {
               </StackPanel>
               <ProgressBar x:Name="SendProgress" Height="8" Margin="0,14,0,0" Minimum="0" Maximum="100" Foreground="{DynamicResource AccBrush}" Background="{DynamicResource TrackBrush}" BorderThickness="0" Visibility="Collapsed"/>
               <TextBlock x:Name="SendStatus" Style="{StaticResource Sub}" Margin="0,6,0,0" TextWrapping="Wrap"/>
-              <TextBlock Style="{StaticResource Sub}" FontSize="11" Margin="0,10,0,0" TextWrapping="Wrap" Text="Os arquivos são guardados por serviços gratuitos de envio (Gofile ou Litterbox). Qualquer pessoa com o link consegue baixar, então não envie documentos sigilosos."/>
+              <TextBlock Style="{StaticResource Sub}" FontSize="11" Margin="0,10,0,0" TextWrapping="Wrap" Text="Os arquivos são guardados por serviços gratuitos de envio (Gofile, Temp.sh ou tmpfiles.org). Qualquer pessoa com o link consegue baixar, então não envie documentos sigilosos."/>
             </StackPanel>
           </Border>
           <Border x:Name="SendResult" Style="{StaticResource Card}" Margin="0,14,0,0" Visibility="Collapsed">
@@ -2435,6 +2467,7 @@ try {
               <TextBlock x:Name="AboutText" Style="{StaticResource Sub}"/>
               <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                 <Button x:Name="SetReportBtn" Style="{StaticResource SecondaryBtn}" Content="🩺  Gerar relatório de erro"/>
+                <Button x:Name="GhReport2Btn" Style="{StaticResource SecondaryBtn}" Content="🐞  Relatar erro no GitHub" Margin="8,0,0,0"/>
                 <Button x:Name="NewsBtn" Style="{StaticResource SecondaryBtn}" Content="✨  Ver novidades" Margin="8,0,0,0"/>
                 <Button x:Name="UninstallBtn" Style="{StaticResource SecondaryBtn}" Content="Desinstalar o Harry Downloads" Margin="8,0,0,0"/>
               </StackPanel>
@@ -2504,7 +2537,7 @@ $script:Os = @{ ApiKey = 'MyLHkXVWHCq9VXVhYF8XUADYnCXGbiqY'; User = ''; Pass = '
 $script:Tmdb = '1485bfd80bb152ed6521227ffee9d682'
 $script:Cfg = @{ Theme = 'auto'; Notify = $true; ClipWatch = $true; GhRepo = 'harryson012/-harry-downloads'; AutoUpd = $true
                  ToolsUpd = ''; DenoUpd = ''; LastSeen = ''
-                 Parallel = 2; Organize = $true; DupCheck = $true; Accent = 'roxo'; TrayClose = $true; Autostart = $false; TrayTip = $false }
+                 Parallel = 2; Organize = $true; DupCheck = $true; Accent = 'roxo'; TrayClose = $true; Autostart = $false; TrayTip = $false; CanvaTip = $false }
 $script:hadConfig = Test-Path -LiteralPath $ConfigPath
 try {
     if (Test-Path -LiteralPath $ConfigPath) {
@@ -2519,7 +2552,7 @@ try {
         if ($null -ne $cfgFile.ClipWatch) { $script:Cfg.ClipWatch = [bool]$cfgFile.ClipWatch }
         if ($null -ne $cfgFile.AutoUpd) { $script:Cfg.AutoUpd = [bool]$cfgFile.AutoUpd }
         foreach ($k in @('ToolsUpd', 'DenoUpd', 'LastSeen', 'Accent')) { if ($cfgFile.$k) { $script:Cfg[$k] = "$($cfgFile.$k)" } }
-        foreach ($k in @('Organize', 'DupCheck', 'TrayClose', 'Autostart', 'TrayTip')) { if ($null -ne $cfgFile.$k) { $script:Cfg[$k] = [bool]$cfgFile.$k } }
+        foreach ($k in @('Organize', 'DupCheck', 'TrayClose', 'Autostart', 'TrayTip', 'CanvaTip')) { if ($null -ne $cfgFile.$k) { $script:Cfg[$k] = [bool]$cfgFile.$k } }
         if ($cfgFile.Parallel) { $script:Cfg.Parallel = [Math]::Min(3, [Math]::Max(1, [int]$cfgFile.Parallel)) }
         if ($cfgFile.OsUser) { $script:Os.User = "$($cfgFile.OsUser)" }
         if ($cfgFile.OsPass) {
@@ -2722,7 +2755,7 @@ function Save-Config {
        Theme = $script:Cfg.Theme; Notify = $script:Cfg.Notify; ClipWatch = $script:Cfg.ClipWatch; GhRepo = $script:Cfg.GhRepo; AutoUpd = $script:Cfg.AutoUpd
        ToolsUpd = $script:Cfg.ToolsUpd; DenoUpd = $script:Cfg.DenoUpd; LastSeen = $script:Cfg.LastSeen
        Parallel = $script:Cfg.Parallel; Organize = $script:Cfg.Organize; DupCheck = $script:Cfg.DupCheck; Accent = $script:Cfg.Accent
-       TrayClose = $script:Cfg.TrayClose; Autostart = $script:Cfg.Autostart; TrayTip = $script:Cfg.TrayTip } | ConvertTo-Json | Set-Content -LiteralPath $ConfigPath -Encoding UTF8
+       TrayClose = $script:Cfg.TrayClose; Autostart = $script:Cfg.Autostart; TrayTip = $script:Cfg.TrayTip; CanvaTip = $script:Cfg.CanvaTip } | ConvertTo-Json | Set-Content -LiteralPath $ConfigPath -Encoding UTF8
 }
 function Update-FolderUi {
     $ui.FolderText.Text = $script:Out
@@ -3269,8 +3302,7 @@ function Get-ToolVersion([string]$exe, [string]$arg) {
         return (("$($o.Result)" -split "`r?`n") | Where-Object { $_.Trim() } | Select-Object -First 1)
     } catch { return "erro: $($_.Exception.Message)" }
 }
-function Make-Report {
-    $ui.StatusText.Text = 'Gerando o relatório...'
+function Get-ReportLines {
     $L = New-Object System.Collections.Generic.List[string]
     $L.Add('RELATÓRIO DO HARRY DOWNLOADS')
     $L.Add(('Gerado em: {0:dd/MM/yyyy HH:mm}' -f (Get-Date)))
@@ -3303,6 +3335,11 @@ function Make-Report {
         if (Test-Path -LiteralPath $LogFile) { $lines += [IO.File]::ReadAllLines($LogFile, [Text.Encoding]::UTF8) }
         foreach ($l in ($lines | Select-Object -Last 500)) { $L.Add($l) }
     } catch { $L.Add("(não consegui ler o registro: $($_.Exception.Message))") }
+    return , $L
+}
+function Make-Report {
+    $ui.StatusText.Text = 'Gerando o relatório...'
+    $L = Get-ReportLines
     $desk = [Environment]::GetFolderPath('Desktop')
     $file = Join-Path $desk ('Relatorio Harry Downloads {0:yyyy-MM-dd HHmm}.txt' -f (Get-Date))
     [IO.File]::WriteAllLines($file, $L, [Text.Encoding]::UTF8)
@@ -3331,6 +3368,8 @@ function Handle-Msg($m) {
         }
         'chan' { Handle-Chan $m }
         'xprog' { Handle-XProg $m }
+        'canva' { Handle-Canva $m }
+        'thumb' { $x = $ui.SendList.SelectedItem; if ($m.File -and $x -and $x.Path -eq $m.Src) { Set-SendThumbImage $m.File } elseif ($x -and $x.Path -eq $m.Src) { $ui.SendThumbText.Text = 'Sem prévia' } }
         'xdone' { Handle-XDone $m }
         'preview' { Show-Preview $m }
         'gh' { Handle-Gh $m }
@@ -4527,10 +4566,11 @@ $ui.SendRemoveBtn.Add_Click({ $x = $ui.SendList.SelectedItem; if ($x) { [void]$s
 $ui.SendClearBtn.Add_Click({ $script:sendFiles.Clear(); Update-SendTotal })
 $ui.SendBtn.Add_Click({
     if ($script:sendFiles.Count -eq 0) { $ui.SendStatus.Text = 'Escolha primeiro os arquivos (ou arraste para o quadro acima).'; return }
-    $opt = @(@('gofile', ''), @('litterbox', '72h'), @('litterbox', '24h'), @('litterbox', '12h'), @('litterbox', '1h'))[[Math]::Max(0, $ui.SendTime.SelectedIndex)]
+    $opt = @(@('gofile', ''), @('tempsh', '72h'), @('tmpfiles', '1h'))[[Math]::Max(0, [Math]::Min(2, $ui.SendTime.SelectedIndex))]
     $tot = ($script:sendFiles | Measure-Object -Property Size -Sum).Sum
-    if ($opt[0] -eq 'litterbox' -and $tot -gt 1GB) {
-        [void](Show-Msg "Os arquivos somam $(Format-Size $tot). Para links de 1 hora a 3 dias o limite é 1 GB.`n`nEscolha a opção ""Sem prazo fixo"", que não tem limite de tamanho." 'Warning')
+    $lim = switch ($opt[0]) { 'tempsh' { 2GB } 'tmpfiles' { 100MB } default { 0 } }
+    if ($lim -and $tot -gt $lim) {
+        [void](Show-Msg "Os arquivos somam $(Format-Size $tot), mais que o limite dessa opção ($(Format-Size $lim)).`n`nEscolha a opção ""Sem prazo fixo"", que não tem limite de tamanho." 'Warning')
         return
     }
     $nome = $ui.SendMsg.Text.Trim()
@@ -4562,6 +4602,119 @@ $ui.SendHOpenBtn.Add_Click({ $x = $ui.SendHist.SelectedItem; if ($x) { Start-Pro
 $ui.SendHist.Add_MouseDoubleClick({ $x = $ui.SendHist.SelectedItem; if ($x) { try { [Windows.Clipboard]::SetText("$($x.Link)"); $ui.SendStatus.Text = '📋  Link copiado.' } catch {} } })
 $ui.SendHRemoveBtn.Add_Click({ $x = $ui.SendHist.SelectedItem; if ($x) { [void]$script:sentList.Remove($x); Save-Sent } })
 Load-Sent
+
+# ---------- Relatar erro no GitHub ----------
+function Hide-Personal([string]$t) {
+    if ($env:USERPROFILE) { $t = $t.Replace($env:USERPROFILE, '%USERPROFILE%') }
+    if ($env:USERNAME) { $t = $t -replace [regex]::Escape($env:USERNAME), '<usuario>' }
+    if ($env:COMPUTERNAME) { $t = $t -replace [regex]::Escape($env:COMPUTERNAME), '<computador>' }
+    return $t
+}
+function Get-GitHubReportUrl {
+    $L = Get-ReportLines
+    $i = $L.IndexOf('--- Registro (últimas 500 linhas) ---')
+    $cab = if ($i -gt 0) { $L.GetRange(0, $i) } else { $L }
+    $reg = if ($i -gt 0) { @($L.GetRange($i + 1, $L.Count - $i - 1) | Select-Object -Last 40) } else { @() }
+    $txt = "**O que aconteceu:**`n(escreva aqui o que você estava fazendo e o que deu errado)`n`n**Detalhes técnicos (gerados pelo programa):**`n``````n" + (($cab | Where-Object { $_ -notmatch '^Pasta de downloads' }) -join "`n") + "`n--- Registro (últimas linhas) ---`n" + ($reg -join "`n") + "`n``````"
+    $txt = Hide-Personal $txt
+    # sem os endereços que a pessoa baixou
+    $txt = $txt -replace 'https?://[^\s''"<>]+', '<link>'
+    if ($txt.Length -gt 6000) { $txt = $txt.Substring(0, 6000) + "`n``````" }
+    $titulo = "Erro no Harry Downloads $AppVersion"
+    return "https://github.com/$($script:Cfg.GhRepo)/issues/new?title=" + [Uri]::EscapeDataString($titulo) + '&body=' + [Uri]::EscapeDataString($txt)
+}
+function Report-GitHub {
+    $ok = Show-Msg "Vou abrir o GitHub com um relato de erro já preenchido com os detalhes técnicos (sem seu nome de usuário, nome do computador nem os links que você baixou).`n`n1. Escreva no começo o que aconteceu.`n2. Confira o texto.`n3. Clique em ""Create"" (ou ""Submit new issue"").`n`nÉ preciso entrar numa conta gratuita do GitHub. Continuar?" 'Question' 'YesNo'
+    if ($ok -ne 'Yes') { return }
+    try { Start-Process (Get-GitHubReportUrl) } catch { [void](Show-Msg "Não consegui abrir o navegador: $($_.Exception.Message)" 'Warning') }
+}
+$ui.GhReportBtn.Add_Click({ Report-GitHub })
+$ui.GhReport2Btn.Add_Click({ Report-GitHub })
+
+# ---------- Usar no Canva ----------
+$CanvaOk = @('.jpg', '.jpeg', '.png', '.heic', '.webp', '.svg', '.gif', '.mp4', '.mov', '.webm', '.mkv', '.mpeg', '.mpg', '.mp3', '.m4a', '.wav', '.ogg', '.pdf')
+$JobConvert = @'
+try {
+    Ensure-Tools
+    if (-not (Test-Path -LiteralPath (Join-Path $Tools 'ffmpeg.exe'))) { throw 'O FFmpeg não está disponível.' }
+    Send @{ T = 'prog'; S = "Convertendo para o Canva: $([IO.Path]::GetFileName($Src))..."; V = -1 }
+    $a = if ($Kind -eq 'audio') { @('-y', '-i', $Src, '-vn', '-c:a', 'libmp3lame', '-b:a', '192k', $Dst) } else { @('-y', '-i', $Src, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', $Dst) }
+    $code = Run-Ffmpeg $a
+    if ($code -ne 0 -or -not (Test-Path -LiteralPath $Dst)) { throw 'Não consegui converter o arquivo.' }
+    Send @{ T = 'canva'; Ok = $true; File = $Dst }
+} catch { Send @{ T = 'canva'; Ok = $false; Msg = $_.Exception.Message } }
+'@
+function Open-InCanva([string]$f) {
+    try { Start-Process 'https://www.canva.com/' } catch {}
+    try { Start-Process explorer.exe -ArgumentList "/select,`"$f`"" } catch {}
+    try {
+        $col = New-Object System.Collections.Specialized.StringCollection
+        [void]$col.Add($f)
+        [Windows.Clipboard]::SetFileDropList($col)
+    } catch {}
+    $ui.StatusText.Text = "🎨  Canva aberto: arraste $([IO.Path]::GetFileName($f)) da pasta para a página do Canva (ou clique em Uploads)."
+    if (-not $script:Cfg.CanvaTip) {
+        $script:Cfg.CanvaTip = $true; try { Save-Config } catch {}
+        [void](Show-Msg "Abri o Canva no navegador e a pasta com o arquivo já selecionado.`n`nPara usar no seu design: arraste o arquivo da pasta para a página do Canva. Também dá para clicar em Uploads, no Canva, e escolher o arquivo.`n`n(Se você entrar no Canva pela primeira vez, faça o login antes.)")
+    }
+}
+function Use-InCanva($h) {
+    $f = "$($h.Arquivo)"
+    if (-not $f -or -not (Test-Path -LiteralPath $f)) { [void](Show-Msg 'Não encontrei o arquivo. Ele pode ter sido movido ou apagado.' 'Warning'); return }
+    $ext = [IO.Path]::GetExtension($f).ToLowerInvariant()
+    if ($ext -in $CanvaOk) { Open-InCanva $f; return }
+    $audio = @('.opus', '.flac', '.aac', '.wma', '.oga', '.m4b')
+    $kind = if ($ext -in $audio) { 'audio' } else { 'video' }
+    $novo = [IO.Path]::ChangeExtension($f, $(if ($kind -eq 'audio') { '.mp3' } else { '.mp4' }))
+    if (Test-Path -LiteralPath $novo) { Open-InCanva $novo; return }
+    if ((Show-Msg "O Canva não aceita arquivos $ext. Posso criar uma cópia em $([IO.Path]::GetExtension($novo).ToUpper().TrimStart('.')) ao lado do original e abrir no Canva. Continuar?" 'Question' 'YesNo') -ne 'Yes') { return }
+    $ui.HCanvaBtn.IsEnabled = $false
+    Start-Bg $JobConvert @{ Src = $f; Dst = $novo; Kind = $kind }
+}
+function Handle-Canva($m) {
+    $ui.HCanvaBtn.IsEnabled = $true
+    $ui.Progress.IsIndeterminate = $false
+    if ($m.Ok) { Open-InCanva $m.File } else { $ui.StatusText.Text = "⚠  $($m.Msg)"; [void](Show-Msg $m.Msg 'Warning') }
+}
+$ui.HCanvaBtn.Add_Click({ $h = Get-HistSel; if ($h) { Use-InCanva $h } })
+
+# ---------- Enviar arquivos: prévia ----------
+$JobThumb = @'
+try {
+    $out = Join-Path $env:TEMP ('harry-previa-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.jpg')
+    $code = Run-Ffmpeg @('-y', '-ss', '1', '-i', $Src, '-frames:v', '1', '-vf', 'scale=340:-2', $out)
+    if ($code -ne 0 -or -not (Test-Path -LiteralPath $out)) { $code = Run-Ffmpeg @('-y', '-i', $Src, '-frames:v', '1', '-vf', 'scale=340:-2', $out) }
+    Send @{ T = 'thumb'; Src = $Src; File = $(if (Test-Path -LiteralPath $out) { $out } else { '' }) }
+} catch { Send @{ T = 'thumb'; Src = $Src; File = '' } }
+'@
+function Set-SendThumbImage([string]$f) {
+    try {
+        $bi = New-Object System.Windows.Media.Imaging.BitmapImage
+        $bi.BeginInit()
+        $bi.CacheOption = 'OnLoad'
+        $bi.DecodePixelWidth = 340
+        $bi.UriSource = [Uri]$f
+        $bi.EndInit()
+        $bi.Freeze()
+        $ui.SendThumb.Source = $bi
+        $ui.SendThumbText.Text = ''
+    } catch { $ui.SendThumb.Source = $null; $ui.SendThumbText.Text = 'Sem prévia' }
+}
+function Update-SendThumb {
+    $x = $ui.SendList.SelectedItem
+    $ui.SendThumb.Source = $null
+    if (-not $x) { $ui.SendThumbText.Text = "Clique num item`npara ver a prévia"; return }
+    if ($x.Pasta) { $ui.SendThumbText.Text = "📂`nPasta"; return }
+    $ext = [IO.Path]::GetExtension($x.Path).ToLowerInvariant()
+    if ($ext -in @('.jpg', '.jpeg', '.png', '.bmp', '.gif', '.tif', '.tiff', '.ico', '.webp', '.heic')) { $ui.SendThumbText.Text = '...'; Set-SendThumbImage $x.Path; return }
+    if ($ext -in @('.mp4', '.mov', '.mkv', '.webm', '.avi', '.wmv', '.m4v', '.mpg', '.mpeg', '.flv') -and (Test-Path -LiteralPath (Join-Path $Tools 'ffmpeg.exe'))) {
+        $ui.SendThumbText.Text = 'Gerando prévia...'
+        Start-Bg $JobThumb @{ Src = $x.Path }
+        return
+    }
+    $ui.SendThumbText.Text = "📄`n$($ext.TrimStart('.').ToUpper())"
+}
+$ui.SendList.Add_SelectionChanged({ Update-SendThumb })
 
 # ---------- Backup ----------
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
@@ -4690,6 +4843,7 @@ $toolsTimer.Start()
 $ui.UpdateText.Text = "Versão instalada: $AppVersion. O programa procura versões novas pela internet e se atualiza sozinho."
 $script:updateChecked = $false
 $win.Add_ContentRendered({
+    if (-not $script:openMs) { $script:openMs = $script:t0.ElapsedMilliseconds; Write-LogFile "Janela aberta em $($script:openMs) ms." }
     if ($script:updateChecked) { return }
     $script:updateChecked = $true
     try { Ensure-Tutorials } catch {}
@@ -4818,6 +4972,55 @@ if ($SelfTest) {
             $null = Get-SendShareText $script:lastSent
             [void]$script:sentList.Remove($script:lastSent); Save-Sent
             $ui.SendClearBtn.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent)))
+        }
+        Self-Step 'canva' {
+            $f = Join-Path $env:TEMP 'harry-canva-teste.mp3'
+            [IO.File]::WriteAllBytes($f, [byte[]](1..20))
+            $script:Cfg.CanvaTip = $true
+            $h = [pscustomobject]@{ Arquivo = $f; Titulo = 't' }
+            $script:canvaOpened = $null
+            function Open-InCanva([string]$x) { $script:canvaOpened = $x }
+            Use-InCanva $h
+            if ($script:canvaOpened -ne $f) { throw 'não abriu o Canva para MP3' }
+            Remove-Item Function:\Open-InCanva
+        }
+        Self-Step 'prévia do envio' {
+            $ui.NavSend.IsChecked = $true
+            $img = Join-Path $env:TEMP 'harry-previa-teste.png'
+            $bmp = New-Object System.Windows.Media.Imaging.RenderTargetBitmap(60, 40, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+            $enc = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
+            $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($bmp))
+            $fs = [IO.File]::Create($img); $enc.Save($fs); $fs.Dispose()
+            Add-SendPaths @($img)
+            $ui.SendList.SelectedIndex = 0
+            if (-not $ui.SendThumb.Source) { throw 'a prévia da imagem não apareceu' }
+            $script:sendFiles.Clear(); Update-SendTotal
+        }
+        Self-Step 'relato no GitHub' {
+            $u = Get-GitHubReportUrl
+            if ($u -notmatch '^https://github\.com/.+/issues/new\?title=') { throw "endereço errado: $u" }
+            if ($env:USERNAME -and $u.Contains([Uri]::EscapeDataString($env:USERNAME))) { throw 'o nome do usuário apareceu no relato' }
+        }
+        Self-Step 'tempo de abertura' { $script:selfLog.Add("INFO  janela aberta em $($script:openMs) ms") }
+        Self-Step 'fotos da tela' {
+            $dir = Join-Path $env:TEMP 'harry-capturas'
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            $paineis = @(@('NavDownload', '1-baixar'), @('NavMovies', '2-filmes'), @('NavChannels', '3-canais'), @('NavSend', '4-enviar'), @('NavWatch', '5-onde-assistir'), @('NavHistory', '6-historico'), @('NavTutorials', '7-tutoriais'), @('NavSettings', '8-configuracoes'))
+            foreach ($tema in @('light', 'dark')) {
+                $script:Cfg.Theme = $tema; Apply-Theme
+                foreach ($pn in $paineis) {
+                    $ui[$pn[0]].IsChecked = $true
+                    $win.Dispatcher.Invoke([Action]{}, [System.Windows.Threading.DispatcherPriority]::ApplicationIdle)
+                    $el = $win.Content
+                    $w = [int]$el.ActualWidth; $hh = [int]$el.ActualHeight
+                    $rtb = New-Object System.Windows.Media.Imaging.RenderTargetBitmap($w, $hh, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+                    $rtb.Render($el)
+                    $enc = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
+                    $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($rtb))
+                    $fs = [IO.File]::Create((Join-Path $dir "$($pn[1])-$tema.png")); $enc.Save($fs); $fs.Dispose()
+                }
+            }
+            $script:Cfg.Theme = 'auto'; Apply-Theme; $ui.NavDownload.IsChecked = $true
         }
         Self-Step 'novidades (montagem)' { if (@($Novidades.Keys)[0] -ne $AppVersion) { throw "a primeira versão em Novidades não é $AppVersion" } }
         Self-Step 'status' { Handle-Msg @{ T = 'prog'; S = 'teste'; V = 50 }; Handle-Msg @{ T = 'log'; V = 'teste' } }
