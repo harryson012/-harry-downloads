@@ -10,9 +10,13 @@
 param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest)
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.7.2'
+$AppVersion = '1.7.3'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.7.3' = @(
+        'Novo instalador em um único arquivo (HarryDownloads-Instalador.exe), fácil de repassar para outras pessoas.',
+        'A instalação ficou mais resistente: o atalho do programa é criado mesmo quando o primeiro método do Windows falha.'
+    )
     '1.7.2' = @(
         'Configurações mais simples: a opção de instalar as atualizações sozinho foi para o quadro Atualizações.'
     )
