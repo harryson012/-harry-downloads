@@ -899,7 +899,7 @@ try {
 
 $JobTransfer = @'
 # Envia um arquivo (ou várias coisas compactadas num .zip) e devolve o link
-function Send-Multipart([string]$url, [hashtable]$fields, [string]$fileField, [string]$path, [string]$label) {
+function Send-Multipart([string]$url, $fields, [string]$fileField, [string]$path, [string]$label) {
     $boundary = '----HarryDownloads' + [guid]::NewGuid().ToString('N')
     $enc = New-Object System.Text.UTF8Encoding($false)
     $sb = New-Object System.Text.StringBuilder
@@ -944,7 +944,14 @@ function Send-Multipart([string]$url, [hashtable]$fields, [string]$fileField, [s
         $rs.Write($tail, 0, $tail.Length)
     } finally { $fs.Dispose(); try { $rs.Dispose() } catch {} }
     Send @{ T = 'xprog'; V = 100; Sent = $len; Total = $len; Speed = 0; Eta = 0; S = 'Finalizando... (o serviço está processando o arquivo)' }
-    $resp = $req.GetResponse()
+    try { $resp = $req.GetResponse() }
+    catch [Net.WebException] {
+        $corpo = ''
+        try { if ($_.Exception.Response) { $corpo = (New-Object IO.StreamReader($_.Exception.Response.GetResponseStream())).ReadToEnd() } } catch {}
+        $corpo = ($corpo -replace '<[^>]+>', ' ' -replace '\s+', ' ').Trim()
+        if ($corpo.Length -gt 200) { $corpo = $corpo.Substring(0, 200) }
+        throw "O serviço de envio deu erro ($($_.Exception.Message)) $corpo"
+    }
     try {
         $sr = New-Object IO.StreamReader($resp.GetResponseStream(), [Text.Encoding]::UTF8)
         return $sr.ReadToEnd()
@@ -995,7 +1002,7 @@ try {
     $label = "Enviando $([IO.Path]::GetFileName($arquivo))..."
     $link = $null; $servico = ''
     if ($Service -eq 'litterbox') {
-        $txt = Send-Multipart 'https://litterbox.catbox.moe/resources/internals/api.php' @{ reqtype = 'fileupload'; time = $Time } 'fileToUpload' $arquivo $label
+        $txt = Send-Multipart 'https://litterbox.catbox.moe/resources/internals/api.php' ([ordered]@{ reqtype = 'fileupload'; time = $Time }) 'fileToUpload' $arquivo $label
         $txt = "$txt".Trim()
         if ($txt -notmatch '^https?://\S+$') { throw "O serviço de envio recusou o arquivo: $txt" }
         $link = $txt; $servico = 'Litterbox'
