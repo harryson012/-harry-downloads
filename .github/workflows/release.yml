@@ -27,6 +27,14 @@ jobs:
           $log = Join-Path $env:LOCALAPPDATA 'HarryDownloads\logs\harry.log'
           if (Test-Path $log) { Write-Host '--- harry.log ---'; Get-Content $log -Tail 40 }
           if ($bad) { exit 1 }
+      - name: Medir a abertura (segunda vez, já com as partes prontas)
+        shell: powershell
+        run: |
+          $env:HARRY_OPENTIME = '1'
+          $p = Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', "$PWD\HarryDownloads.ps1", '-SelfTest' -PassThru
+          if (-not $p.WaitForExit(120000)) { try { $p.Kill() } catch {} }
+          $f = Join-Path $env:TEMP 'harry-abertura.txt'
+          if (Test-Path $f) { Write-Host "ABERTURA_2a_VEZ_MS=$(Get-Content $f)" }
       - name: Guardar as fotos da tela (ramo capturas)
         if: always()
         shell: powershell

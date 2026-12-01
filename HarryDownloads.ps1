@@ -3333,7 +3333,7 @@ function Get-ReportLines {
         $lines = @()
         if (Test-Path -LiteralPath "$LogFile.old") { $lines += [IO.File]::ReadAllLines("$LogFile.old", [Text.Encoding]::UTF8) }
         if (Test-Path -LiteralPath $LogFile) { $lines += [IO.File]::ReadAllLines($LogFile, [Text.Encoding]::UTF8) }
-        foreach ($l in ($lines | Select-Object -Last 500)) { $L.Add($l) }
+        foreach ($linha in ($lines | Select-Object -Last 500)) { $L.Add($linha) }
     } catch { $L.Add("(não consegui ler o registro: $($_.Exception.Message))") }
     return , $L
 }
@@ -5074,7 +5074,10 @@ if ($SelfTest) {
         [IO.File]::WriteAllLines($out, $script:selfLog, [Text.Encoding]::UTF8)
         Quit-App
     })
-    $win.Add_ContentRendered({ $selfTimer.Start() })
+    $win.Add_ContentRendered({
+        if ($env:HARRY_OPENTIME -eq '1') { [IO.File]::WriteAllText((Join-Path $env:TEMP 'harry-abertura.txt'), "$($script:openMs)"); Quit-App; return }
+        $selfTimer.Start()
+    })
     $guard = New-Object System.Windows.Threading.DispatcherTimer
     $guard.Interval = [TimeSpan]::FromSeconds(90)
     $guard.Add_Tick({ $guard.Stop(); [IO.File]::AppendAllText((Join-Path $env:TEMP 'harry-selftest.txt'), "TEMPO ESGOTADO`r`n"); Quit-App })
