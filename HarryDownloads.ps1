@@ -10,9 +10,12 @@
 param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest)
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.8.4'
+$AppVersion = '1.8.5'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.8.5' = @(
+        'No menu, Filmes e séries livres subiu para logo abaixo de Baixar vídeos e músicas, e Enviar arquivos foi para o lugar dele.'
+    )
     '1.8.4' = @(
         'Envio de arquivos em redes de empresa ou escola: o programa passa a aceitar os certificados de segurança instalados no Windows.'
     )
@@ -26,7 +29,7 @@ $Novidades = [ordered]@{
         'Corrigido o erro "Não foi possível criar um canal seguro para SSL/TLS" ao enviar arquivos: se a conexão segura do Windows falhar, o programa envia de outro jeito.'
     )
     '1.8.0' = @(
-        'Nova aba Enviar arquivos: mande arquivos e pastas grandes para qualquer pessoa, como no WeTransfer. O programa envia para a internet e te dá um link para compartilhar.',
+        'Nova aba Enviar arquivos: mande arquivos e pastas grandes para qualquer pessoa. O programa envia para a internet e te dá um link para compartilhar.',
         'O link pode ser copiado, enviado por e-mail ou pelo WhatsApp, e os envios ficam guardados na lista de enviados.'
     )
     '1.7.6' = @(
@@ -1753,9 +1756,9 @@ try {
         <TextBlock x:Name="ToolsStatus" DockPanel.Dock="Bottom" Margin="26,0,20,22" Foreground="#8E88AD" FontSize="12" TextWrapping="Wrap" Text="● Preparando ferramentas..."/>
         <StackPanel>
           <RadioButton x:Name="NavDownload" Style="{StaticResource NavBtn}" IsChecked="True" Content="⬇   Baixar vídeos e músicas"/>
-          <RadioButton x:Name="NavSend" Style="{StaticResource NavBtn}" Content="📤   Enviar arquivos"/>
-          <RadioButton x:Name="NavChannels" Style="{StaticResource NavBtn}" Content="📡   Canais seguidos"/>
           <RadioButton x:Name="NavMovies" Style="{StaticResource NavBtn}" Content="🎬   Filmes e séries livres"/>
+          <RadioButton x:Name="NavChannels" Style="{StaticResource NavBtn}" Content="📡   Canais seguidos"/>
+          <RadioButton x:Name="NavSend" Style="{StaticResource NavBtn}" Content="📤   Enviar arquivos"/>
           <RadioButton x:Name="NavWatch" Style="{StaticResource NavBtn}" Content="📺   Onde assistir"/>
           <RadioButton x:Name="NavHistory" Style="{StaticResource NavBtn}" Content="🕘   Histórico"/>
           <RadioButton x:Name="NavTutorials" Style="{StaticResource NavBtn}" Content="▶   Tutoriais"/>
@@ -1989,7 +1992,7 @@ try {
       <ScrollViewer x:Name="PanelSend" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="30,26,30,24">
           <TextBlock Text="Enviar arquivos" Style="{StaticResource H1}"/>
-          <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,18" TextWrapping="Wrap" Text="Mande arquivos grandes para qualquer pessoa, como no WeTransfer: o programa envia para a internet e te dá um link para compartilhar. Quem receber só precisa abrir o link e baixar."/>
+          <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,18" TextWrapping="Wrap" Text="Mande arquivos grandes para qualquer pessoa: o programa envia para a internet e te dá um link para compartilhar. Quem receber só precisa abrir o link e baixar."/>
           <Border x:Name="SendDrop" Style="{StaticResource Card}" AllowDrop="True">
             <StackPanel>
               <TextBlock Text="📁  Arraste arquivos ou pastas para cá" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,6,0,4"/>
@@ -2644,7 +2647,7 @@ $TutMeta = @(
     @{ File = '06-onde-assistir.mp4'; Title = '6. Onde assistir'; Desc = 'Em quais serviços um filme, série ou anime está no Brasil.'; Dur = '0:40' },
     @{ File = '07-configuracoes-e-atualizacoes.mp4'; Title = '7. Configurações e atualizações'; Desc = 'Downloads ao mesmo tempo, cores, relógio, atualizações e backup.'; Dur = '1:36' },
     @{ File = '08-canais-seguidos.mp4'; Title = '8. Canais seguidos'; Desc = 'Siga canais e playlists e receba os vídeos novos sozinho.'; Dur = '1:03' },
-    @{ File = '09-enviar-arquivos.mp4'; Title = '9. Enviar arquivos'; Desc = 'Mande arquivos grandes por link, como no WeTransfer.'; Dur = '1:19' }
+    @{ File = '09-enviar-arquivos.mp4'; Title = '9. Enviar arquivos'; Desc = 'Mande arquivos grandes para qualquer pessoa por um link.'; Dur = '1:17' }
 )
 function Get-TutDir {
     foreach ($d in @((Join-Path $AppDir 'tutoriais'), (Join-Path $PSScriptRoot 'tutoriais'))) {
