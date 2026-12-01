@@ -27,16 +27,16 @@
   },
   {
    "t": 55.68,
-   "text": "Em Atualização pela internet, você não precisa configurar nada: o programa procura versões novas sozinho e se atualiza. Se quiser conferir na hora, clique em Verificar atualizações agora.",
-   "max": 15.66
+   "text": "Em Atualizações, você não precisa configurar nada: o programa procura versões novas sozinho e se atualiza. Se quiser conferir na hora, clique em Procurar atualização agora.",
+   "max": 14.46
   },
   {
-   "t": 71.49,
+   "t": 70.29,
    "text": "Em Backup, você salva o histórico, os canais seguidos e as preferências em um arquivo. No outro computador, é só clicar em Restaurar backup.",
    "max": 11.9
   },
   {
-   "t": 83.54,
+   "t": 82.34,
    "text": "Se acontecer algum erro, clique em Gerar relatório de erro. Ele salva um arquivo na Área de Trabalho para você enviar ao suporte, sem senhas nem chaves.",
    "max": 14.14
   }

@@ -10,9 +10,12 @@
 param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest)
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.7.1'
+$AppVersion = '1.7.2'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.7.2' = @(
+        'Configurações mais simples: a opção de instalar as atualizações sozinho foi para o quadro Atualizações.'
+    )
     '1.7.1' = @(
         'Na escolha da cor do programa, cada opção agora mostra uma bolinha com a própria cor.'
     )
@@ -1937,6 +1940,8 @@ try {
                 <Button x:Name="CheckUpdateBtn" Style="{StaticResource SecondaryBtn}" Content="Procurar atualização agora"/>
                 <Button x:Name="UpdateFileBtn" Style="{StaticResource SecondaryBtn}" Content="Atualizar a partir de um arquivo..." Margin="8,0,0,0"/>
               </StackPanel>
+              <CheckBox x:Name="AutoUpdChk" Content="Instalar as atualizações sozinho, sem perguntar (só quando nada estiver baixando)" Margin="0,12,0,0"/>
+              <TextBlock Style="{StaticResource Sub}" FontSize="12" Margin="0,4,0,0" Text="O programa verifica ao abrir e depois a cada 3 horas, enquanto estiver aberto."/>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource Card}" Margin="0,14,0,0">
@@ -1969,7 +1974,7 @@ try {
               <CheckBox x:Name="AutostartChk" Content="Abrir o Harry Downloads junto com o Windows (fica perto do relógio)" Margin="0,8,0,0"/>
             </StackPanel>
           </Border>
-          <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+          <Border Style="{StaticResource Card}" Margin="0,14,0,0" Visibility="Collapsed">
             <StackPanel>
               <TextBlock Text="🌐  Atualização pela internet (GitHub)" Style="{StaticResource Label}"/>
               <TextBlock Style="{StaticResource Sub}" Text="O programa verifica se há uma versão nova publicada no GitHub e se atualiza sozinho, sem você precisar baixar o .zip."/>
@@ -1977,8 +1982,6 @@ try {
                 <Button x:Name="GhSaveBtn" Style="{StaticResource PrimaryBtn}" Content="🔄  Verificar atualizações agora"/>
               </StackPanel>
               <TextBlock x:Name="GhSaved" Margin="0,8,0,0" Foreground="#2E9E5B" FontWeight="SemiBold" TextWrapping="Wrap"/>
-              <CheckBox x:Name="AutoUpdChk" Content="Instalar as atualizações sozinho, sem perguntar (só quando nada estiver baixando)" Margin="0,10,0,0"/>
-              <TextBlock Style="{StaticResource Sub}" FontSize="12" Margin="0,4,0,0" Text="O programa verifica ao abrir e depois a cada 3 horas, enquanto estiver aberto."/>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource Card}" Margin="0,14,0,0">
@@ -2200,7 +2203,7 @@ $TutMeta = @(
     @{ File = '04-historico.mp4'; Title = '4. Histórico'; Desc = 'Procurar, tocar aqui dentro, abrir e baixar de novo o que você já baixou.'; Dur = '0:59' },
     @{ File = '05-filmes-e-series-livres.mp4'; Title = '5. Filmes e séries livres'; Desc = 'Buscar, baixar o .torrent ou o vídeo, e a legenda em português.'; Dur = '1:13' },
     @{ File = '06-onde-assistir.mp4'; Title = '6. Onde assistir'; Desc = 'Em quais serviços um filme, série ou anime está no Brasil.'; Dur = '0:40' },
-    @{ File = '07-configuracoes-e-atualizacoes.mp4'; Title = '7. Configurações e atualizações'; Desc = 'Downloads ao mesmo tempo, cores, relógio, atualizações e backup.'; Dur = '1:37' },
+    @{ File = '07-configuracoes-e-atualizacoes.mp4'; Title = '7. Configurações e atualizações'; Desc = 'Downloads ao mesmo tempo, cores, relógio, atualizações e backup.'; Dur = '1:36' },
     @{ File = '08-canais-seguidos.mp4'; Title = '8. Canais seguidos'; Desc = 'Siga canais e playlists e receba os vídeos novos sozinho.'; Dur = '1:03' }
 )
 function Get-TutDir {
@@ -3528,7 +3531,7 @@ $ui.OsSaveBtn.Add_Click({
 $ui.CheckUpdateBtn.Add_Click({
     if (Offer-Update) { return }
     if ($script:Cfg.GhRepo) { Start-Bg $JobGhCheck @{ Repo = $script:Cfg.GhRepo; Manual = $true } }
-    else { [void](Show-Msg "Nenhuma versão nova encontrada nas pastas Downloads e Área de Trabalho.`n`nVocê está usando a versão $AppVersion.`n`nDica: em Configurações > Atualização pela internet, você pode verificar as versões publicadas no GitHub.") }
+    else { [void](Show-Msg "Nenhuma versão nova encontrada nas pastas Downloads e Área de Trabalho.`n`nVocê está usando a versão $AppVersion.") }
 })
 $ui.UpdateFileBtn.Add_Click({
     $dlg = New-Object Microsoft.Win32.OpenFileDialog
@@ -4055,7 +4058,7 @@ $toolsTimer.Add_Tick({
 $toolsTimer.Start()
 
 # ---------- Início ----------
-$ui.UpdateText.Text = "Versão instalada: $AppVersion.`nQuando receber uma versão nova, é só baixar o arquivo HarryDownloads.zip para a pasta Downloads (ou Área de Trabalho) e abrir o programa: ele encontra a atualização e se atualiza sozinho, sem reinstalar."
+$ui.UpdateText.Text = "Versão instalada: $AppVersion. O programa procura versões novas pela internet e se atualiza sozinho."
 $script:updateChecked = $false
 $win.Add_ContentRendered({
     if ($script:updateChecked) { return }
