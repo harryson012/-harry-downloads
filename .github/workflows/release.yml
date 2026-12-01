@@ -37,6 +37,7 @@ jobs:
           if (Test-Path $f) { Write-Host "ABERTURA_2a_VEZ_MS=$(Get-Content $f)" }
       - name: Guardar as fotos da tela (ramo capturas)
         if: always()
+        continue-on-error: true
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
