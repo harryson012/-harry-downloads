@@ -2503,7 +2503,8 @@ $TutMeta = @(
     @{ File = '05-filmes-e-series-livres.mp4'; Title = '5. Filmes e séries livres'; Desc = 'Buscar, baixar o .torrent ou o vídeo, e a legenda em português.'; Dur = '1:13' },
     @{ File = '06-onde-assistir.mp4'; Title = '6. Onde assistir'; Desc = 'Em quais serviços um filme, série ou anime está no Brasil.'; Dur = '0:40' },
     @{ File = '07-configuracoes-e-atualizacoes.mp4'; Title = '7. Configurações e atualizações'; Desc = 'Downloads ao mesmo tempo, cores, relógio, atualizações e backup.'; Dur = '1:36' },
-    @{ File = '08-canais-seguidos.mp4'; Title = '8. Canais seguidos'; Desc = 'Siga canais e playlists e receba os vídeos novos sozinho.'; Dur = '1:03' }
+    @{ File = '08-canais-seguidos.mp4'; Title = '8. Canais seguidos'; Desc = 'Siga canais e playlists e receba os vídeos novos sozinho.'; Dur = '1:03' },
+    @{ File = '09-enviar-arquivos.mp4'; Title = '9. Enviar arquivos'; Desc = 'Mande arquivos grandes por link, como no WeTransfer.'; Dur = '1:19' }
 )
 function Get-TutDir {
     foreach ($d in @((Join-Path $AppDir 'tutoriais'), (Join-Path $PSScriptRoot 'tutoriais'))) {
