@@ -3024,7 +3024,9 @@ $timer.Add_Tick({
     } catch {}
     try { if ($script:showEvent -and $script:showEvent.WaitOne(0)) { Show-Main } } catch {}
     $msg = $null
-    while ($sync.Queue.TryDequeue([ref]$msg)) { Handle-Msg $msg }
+    while ($sync.Queue.TryDequeue([ref]$msg)) {
+        try { Handle-Msg $msg } catch { Write-LogFile "Erro ao tratar mensagem '$($msg.T)': $($_.Exception.Message) (linha $($_.InvocationInfo.ScriptLineNumber))" }
+    }
     for ($i = $script:jobs.Count - 1; $i -ge 0; $i--) {
         $j = $script:jobs[$i]
         if ($j.H.IsCompleted) {
@@ -4199,6 +4201,16 @@ if ($SelfTest) {
     $guard.Start()
 }
 
+# Rede de segurança: um erro em algum botão não fecha o programa, só fica registrado
+$win.Dispatcher.Add_UnhandledException({
+    param($s, $e)
+    $ex = $e.Exception
+    $txt = "$($ex.Message)"
+    try { if ($ex.ErrorRecord) { $txt += " (linha $($ex.ErrorRecord.InvocationInfo.ScriptLineNumber))" } } catch {}
+    Write-LogFile "Erro inesperado: $txt"
+    try { Add-Log "Erro inesperado: $txt" } catch {}
+    $e.Handled = $true
+})
 if ($Tray -and -not $SelfTest) { Write-LogFile 'Aberto junto com o Windows (perto do relógio).' }
 else { $win.Show() }
 [System.Windows.Threading.Dispatcher]::Run()

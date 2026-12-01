@@ -44,6 +44,8 @@ jobs:
           if (Test-Path $f) { Get-Content $f }
           $e = Join-Path $env:LOCALAPPDATA 'HarryDownloads\erro-ao-abrir.txt'
           if (Test-Path $e) { Get-Content $e }
+          $log = Join-Path $env:LOCALAPPDATA 'HarryDownloads\logs\harry.log'
+          if (Test-Path $log) { Write-Host '--- harry.log ---'; Get-Content $log -Tail 60 }
 
   release:
     runs-on: ubuntu-latest
