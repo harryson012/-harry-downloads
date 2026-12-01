@@ -52,22 +52,29 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Montar o instalador .exe (com o pacote dentro)
+      - name: Montar o lançador e o instalador .exe (com o pacote dentro)
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $v = [regex]::Match((Get-Content HarryDownloads.ps1 -Raw), "\$AppVersion = '([0-9.]+)'").Groups[1].Value
+          if (-not $v) { throw 'versão não encontrada' }
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $modelo = Get-Content instalador\Versao.cs.modelo -Raw
+          [IO.File]::WriteAllText("$env:RUNNER_TEMP\VersaoLancador.cs", $modelo.Replace('{VERSAO}', $v).Replace('{TITULO}', 'Harry Downloads'))
+          [IO.File]::WriteAllText("$env:RUNNER_TEMP\VersaoInstalador.cs", $modelo.Replace('{VERSAO}', $v).Replace('{TITULO}', 'Instalador do Harry Downloads'))
+          New-Item -ItemType Directory -Force -Path saida | Out-Null
+          & $csc /nologo /target:winexe /optimize+ "/out:saida\Harry Downloads.exe" /win32icon:HarryDownloads-icone.ico /r:System.Windows.Forms.dll instalador\Lancador.cs "$env:RUNNER_TEMP\VersaoLancador.cs"
+          if ($LASTEXITCODE -ne 0) { throw 'Falha ao compilar o lançador' }
           $st = Join-Path $env:RUNNER_TEMP 'pacote'
           New-Item -ItemType Directory -Force -Path $st | Out-Null
-          Copy-Item 'HarryDownloads.ps1', 'Instalar Harry Downloads.bat', 'Diagnosticar Harry Downloads.bat', 'HarryDownloads-icone.ico' -Destination $st
+          Copy-Item 'HarryDownloads.ps1', 'Instalar Harry Downloads.bat', 'Diagnosticar Harry Downloads.bat', 'HarryDownloads-icone.ico', 'saida\Harry Downloads.exe' -Destination $st
           Copy-Item 'tutoriais' -Destination $st -Recurse
           $zip = Join-Path $env:RUNNER_TEMP 'pacote.zip'
           [IO.Compression.ZipFile]::CreateFromDirectory($st, $zip)
-          New-Item -ItemType Directory -Force -Path saida | Out-Null
-          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-          & $csc /nologo /target:winexe /optimize+ /out:saida\HarryDownloads-Instalador.exe /win32icon:HarryDownloads-icone.ico "/resource:$zip,pacote.zip" /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll instalador\Instalador.cs
+          & $csc /nologo /target:winexe /optimize+ /out:saida\HarryDownloads-Instalador.exe /win32icon:HarryDownloads-icone.ico "/resource:$zip,pacote.zip" /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll instalador\Instalador.cs "$env:RUNNER_TEMP\VersaoInstalador.cs"
           if ($LASTEXITCODE -ne 0) { throw 'Falha ao compilar o instalador' }
-          Get-Item saida\HarryDownloads-Instalador.exe | Format-List Name, Length
+          Get-ChildItem saida | ForEach-Object { $i = $_.VersionInfo; "{0}  {1} bytes  versão {2}  {3}" -f $_.Name, $_.Length, $i.FileVersion, $i.CompanyName }
       - name: Testar o instalador
         shell: powershell
         run: |
@@ -78,6 +85,8 @@ jobs:
           Get-ChildItem $app | Format-Table Name, Length
           $li = Join-Path $app 'logs\instalacao.txt'
           if (Test-Path $li) { Get-Content $li }
+          $le = Join-Path $app 'Harry Downloads.exe'
+          if (Test-Path $le) { "Lançador instalado: versão $((Get-Item $le).VersionInfo.FileVersion)" } else { throw 'O lançador não foi instalado' }
           Start-Sleep -Seconds 8
           $procs = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*HarryDownloads.ps1*' })
           Write-Host "Programa aberto depois da instalação: $($procs.Count -gt 0)"
@@ -88,7 +97,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: instalador
-          path: saida/HarryDownloads-Instalador.exe
+          path: |
+            saida/HarryDownloads-Instalador.exe
+            saida/Harry Downloads.exe
 
   release:
     runs-on: ubuntu-latest
@@ -148,7 +159,7 @@ jobs:
       - name: Montar zip e publicar
         if: steps.ver.outputs.existe == '0' && github.ref == 'refs/heads/main'
         run: |
-          zip -q -r HarryDownloads.zip HarryDownloads.ps1 "Instalar Harry Downloads.bat" "Diagnosticar Harry Downloads.bat" HarryDownloads-icone.ico tutoriais
+          zip -q -r HarryDownloads.zip HarryDownloads.ps1 "Instalar Harry Downloads.bat" "Diagnosticar Harry Downloads.bat" HarryDownloads-icone.ico "Harry Downloads.exe" tutoriais
           gh release create "v${{ steps.ver.outputs.versao }}" HarryDownloads.zip HarryDownloads-Instalador.exe \
             --title "Harry Downloads ${{ steps.ver.outputs.versao }}" \
             --notes-file notas.md

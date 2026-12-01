@@ -10,9 +10,12 @@
 param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest)
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.7.3'
+$AppVersion = '1.7.4'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.7.4' = @(
+        'Instalador e atalho do programa agora vêm prontos e identificados (nome, versão e autor), o que reduz alarmes falsos de antivírus.'
+    )
     '1.7.3' = @(
         'Novo instalador em um único arquivo (HarryDownloads-Instalador.exe), fácil de repassar para outras pessoas.',
         'A instalação ficou mais resistente: o atalho do programa é criado mesmo quando o primeiro método do Windows falha.'
@@ -87,6 +90,12 @@ static class HarryLauncher {
 # Cria "Harry Downloads.exe": abre o programa sem janela do PowerShell e com o ícone embutido
 function Build-Launcher {
     $exe = Join-Path $AppDir 'Harry Downloads.exe'
+    # Lançador pronto que vem no pacote (compilado no GitHub): só copia
+    $pre = Join-Path $PSScriptRoot 'Harry Downloads.exe'
+    if (Test-Path -LiteralPath $pre) {
+        if ($PSScriptRoot -ne $AppDir) { try { Copy-Item -LiteralPath $pre -Destination $exe -Force } catch {} }
+        if (Test-Path -LiteralPath $exe) { return $exe }
+    }
     $ico = Join-Path $AppDir 'HarryDownloads.ico'
     $msgs = @()
     try {
@@ -148,6 +157,12 @@ function New-AppShortcut([string]$LinkPath, [string]$ScriptPath, [string]$Exe) {
 }
 
 if ($Install) {
+    # Fecha o Harry Downloads que estiver aberto (outra janela do programa)
+    try {
+        Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop |
+            Where-Object { $_.CommandLine -like '*HarryDownloads.ps1*' -and $_.CommandLine -notlike '*-Install*' -and $_.ProcessId -ne $PID } |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    } catch {}
     New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
     $dest = Join-Path $AppDir 'HarryDownloads.ps1'
     if ($PSCommandPath -ne $dest) { Copy-Item -LiteralPath $PSCommandPath -Destination $dest -Force }
@@ -2154,6 +2169,13 @@ function Extract-Tutorials([string]$zipPath) {
         try {
             $dt = Join-Path $AppDir 'tutoriais'
             foreach ($en in $zip.Entries) {
+                if ($en.FullName -eq 'Harry Downloads.exe') {
+                    try {
+                        $st = $en.Open(); $fs = [IO.File]::Create((Join-Path $AppDir 'Harry Downloads.exe'))
+                        try { $st.CopyTo($fs) } finally { $fs.Dispose(); $st.Dispose() }
+                    } catch {}
+                    continue
+                }
                 if (($en.FullName -like 'tutoriais/*.mp4' -or $en.FullName -like 'tutoriais/*.json') -and $en.Name) {
                     New-Item -ItemType Directory -Force -Path $dt | Out-Null
                     $dest = Join-Path $dt $en.Name

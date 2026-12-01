@@ -1,0 +1,9 @@
+using System.Reflection;
+[assembly: AssemblyTitle("{TITULO}")]
+[assembly: AssemblyDescription("{TITULO}")]
+[assembly: AssemblyProduct("Harry Downloads")]
+[assembly: AssemblyCompany("Harry Downloads (harryson012)")]
+[assembly: AssemblyCopyright("Harry Downloads - https://github.com/harryson012/-harry-downloads")]
+[assembly: AssemblyVersion("{VERSAO}.0")]
+[assembly: AssemblyFileVersion("{VERSAO}.0")]
+[assembly: AssemblyInformationalVersion("{VERSAO}")]

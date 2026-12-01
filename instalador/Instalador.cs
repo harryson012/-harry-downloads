@@ -7,13 +7,9 @@ using System.Drawing;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
-using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("Instalador do Harry Downloads")]
-[assembly: AssemblyProduct("Harry Downloads")]
-[assembly: AssemblyDescription("Instala o Harry Downloads no seu usuário do Windows")]
 
 static class Instalador {
     [STAThread]
@@ -69,15 +65,9 @@ static class Instalador {
         string script = Path.Combine(pasta, "HarryDownloads.ps1");
         if (!File.Exists(script)) throw new Exception("O pacote está incompleto (falta HarryDownloads.ps1).");
 
-        // Fecha o Harry Downloads se estiver aberto e roda a instalação
-        string cmd =
-            "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | " +
-            "Where-Object { $_.CommandLine -like '*HarryDownloads.ps1*' -and $_.ProcessId -ne $PID } | " +
-            "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; " +
-            "& '" + script.Replace("'", "''") + "' -Install; exit 0";
-        string b64 = Convert.ToBase64String(Encoding.Unicode.GetBytes(cmd));
+        // Roda a instalação normal (o próprio script fecha o programa se estiver aberto)
         string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
-        ProcessStartInfo psi = new ProcessStartInfo(ps, "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -EncodedCommand " + b64);
+        ProcessStartInfo psi = new ProcessStartInfo(ps, "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\" -Install");
         psi.UseShellExecute = false;
         psi.CreateNoWindow = true;
         psi.WorkingDirectory = pasta;
