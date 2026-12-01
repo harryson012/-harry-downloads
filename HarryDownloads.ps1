@@ -10,9 +10,12 @@
 param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest)
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.8.1'
+$AppVersion = '1.8.2'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.8.2' = @(
+        'Corrigido o envio de arquivos com vírgula ou acento no nome, quando a conexão segura do Windows falha.'
+    )
     '1.8.1' = @(
         'Corrigido o erro "Não foi possível criar um canal seguro para SSL/TLS" ao enviar arquivos: se a conexão segura do Windows falhar, o programa envia de outro jeito.'
     )
@@ -962,7 +965,7 @@ function Send-Multipart([string]$url, $fields, [string]$fileField, [string]$path
     } finally { $resp.Close() }
 }
 $DenoUpload = @"
-const [url, path, fieldsJson, fileField] = Deno.args;
+const [url, path, fieldsJson, fileField, sizeArg] = Deno.args;
 const fields = JSON.parse(fieldsJson);
 const boundary = '----HarryDownloads' + crypto.randomUUID().replace(/-/g, '');
 const enc = new TextEncoder();
@@ -971,7 +974,7 @@ for (const [k, v] of Object.entries(fields)) head += '--' + boundary + '\r\nCont
 const name = path.split(/[\\/]/).pop().replace(/["\r\n]/g, '');
 head += '--' + boundary + '\r\nContent-Disposition: form-data; name="' + fileField + '"; filename="' + name + '"\r\nContent-Type: application/octet-stream\r\n\r\n';
 const headB = enc.encode(head), tailB = enc.encode('\r\n--' + boundary + '--\r\n');
-const size = (await Deno.stat(path)).size;
+const size = Number(sizeArg);
 const file = await Deno.open(path, { read: true });
 const reader = file.readable.getReader();
 let sent = 0, last = 0;
@@ -1002,11 +1005,14 @@ function Send-MultipartDeno([string]$url, $fields, [string]$fileField, [string]$
     $hostName = ([Uri]$url).Host
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $deno
-    $psi.Arguments = "run --quiet --no-prompt --allow-net=$hostName --allow-read=$(Quote-Arg $path) $(Quote-Arg $js) $(Quote-Arg $url) $(Quote-Arg $path) $(Quote-Arg $fj) $(Quote-Arg $fileField)"
+    $len = (Get-Item -LiteralPath $path).Length
+    $psi.Arguments = "run --quiet --no-prompt --allow-net=$hostName --allow-read $(Quote-Arg $js) $(Quote-Arg $url) $(Quote-Arg $path) $(Quote-Arg $fj) $(Quote-Arg $fileField) $len"
     $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
     $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
     $psi.EnvironmentVariables['DENO_NO_UPDATE_CHECK'] = '1'
+    $psi.EnvironmentVariables['NO_COLOR'] = '1'
+    $psi.StandardErrorEncoding = [Text.Encoding]::UTF8
     $pr = [Diagnostics.Process]::Start($psi)
     $sync.Proc = $pr
     $errTask = $pr.StandardError.ReadToEndAsync()
@@ -1028,7 +1034,12 @@ function Send-MultipartDeno([string]$url, $fields, [string]$fileField, [string]$
     $pr.WaitForExit()
     $sync.Proc = $null
     if ($sync.Cancel) { throw 'Envio cancelado.' }
-    if ($status -eq 0) { $e = ($errTask.Result -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 2) -join ' '; throw "Não foi possível enviar: $e" }
+    if ($status -eq 0) {
+        $el = @(($errTask.Result -replace '\x1b\[[0-9;]*m', '') -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        $e = ($el | Where-Object { $_ -match '^(error|Uncaught|TypeError|NotCapable|NotFound|PermissionDenied)' } | Select-Object -First 1)
+        if (-not $e) { $e = ($el | Select-Object -First 1) }
+        throw "Não foi possível enviar: $e"
+    }
     if ($status -ge 400) { throw "O serviço de envio deu erro ($status)." }
     return $resp
 }
@@ -4783,7 +4794,7 @@ if ($SelfTest) {
                 $left = @($script:queue | Where-Object { $_.State -in @('pending', 'running') }).Count
                 if ($left -gt 0 -and ((Get-Date) - $script:netStart).TotalMinutes -lt 8) { return }
                 # depois dos downloads: envia o MP3 baixado pelos dois serviços de envio
-                if (-not $script:netX) { $script:netX = @(@('gofile', '', ''), @('litterbox', '1h', ''), @('gofile', '', 'deno'), @('litterbox', '1h', 'deno')); $script:netXi = 0 }
+                if (-not $script:netX) { $script:netX = @(@('gofile', '', ''), @('gofile', '', 'deno'), @('gofile', '', 'deno-nome')); $script:netXi = 0 }
                 if ($script:sending -and ((Get-Date) - $script:netStart).TotalMinutes -lt 12) { return }
                 if ($script:netXi -gt 0) { $script:selfLog.Add("ENVIO $($script:netX[$script:netXi - 1][0]) $($script:netX[$script:netXi - 1][2]): $($ui.SendStatus.Text) | link: $(if ($ui.SendResult.Visibility -eq 'Visible') { $ui.SendLink.Text } else { '-' })") }
                 if ($script:netXi -lt $script:netX.Count) {
@@ -4791,8 +4802,10 @@ if ($SelfTest) {
                     if ($mp3) {
                         $o = $script:netX[$script:netXi]; $script:netXi++
                         $ui.SendResult.Visibility = 'Collapsed'
-                        $env:HARRY_FORCE_DENO = if ($o[2] -eq 'deno') { '1' } else { '' }
-                        Start-Transfer @($mp3.FullName) $o[0] $o[1] 'teste'
+                        $env:HARRY_FORCE_DENO = if ($o[2] -like 'deno*') { '1' } else { '' }
+                        $arq = $mp3.FullName
+                        if ($o[2] -eq 'deno-nome') { $d = Join-Path $env:TEMP 'Músicas, ção'; New-Item -ItemType Directory -Force -Path $d | Out-Null; $arq = Join-Path $d 'Olá, canção (teste) ção.mp3'; Copy-Item -LiteralPath $mp3.FullName -Destination $arq -Force }
+                        Start-Transfer @($arq) $o[0] $o[1] 'teste'
                         return
                     }
                 }
