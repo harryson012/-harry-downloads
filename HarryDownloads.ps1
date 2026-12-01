@@ -11,9 +11,14 @@ param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest)
 $script:t0 = [Diagnostics.Stopwatch]::StartNew()
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.9.0'
+$AppVersion = '1.10.0'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.10.0' = @(
+        'Perfis de um clique na aba Baixar: Música para o carro, Podcast leve, Vídeo para WhatsApp e Melhor qualidade.',
+        'A fila de downloads fica salva: se o computador desligar no meio, ela volta na próxima vez que o programa abrir e continua de onde parou.',
+        'Quem instala o programa pela primeira vez vê um passo a passo rápido: pasta, aparência e como baixar.'
+    )
     '1.9.0' = @(
         'As caixas de escolha (tema, qualidade, prazo do link etc.) agora seguem o visual do programa, também no modo escuro.',
         'Botão Usar no Canva no Histórico: abre o Canva e deixa o arquivo pronto para colocar no seu design.',
@@ -1845,6 +1850,7 @@ try {
           <RadioButton x:Name="NavHistory" Style="{StaticResource NavBtn}" Content="🕘   Histórico"/>
           <RadioButton x:Name="NavTutorials" Style="{StaticResource NavBtn}" Content="▶   Tutoriais"/>
           <RadioButton x:Name="NavSettings" Style="{StaticResource NavBtn}" Content="⚙   Configurações"/>
+          <RadioButton x:Name="NavOwner" Style="{StaticResource NavBtn}" Content="📊   Painel do dono" Visibility="Collapsed"/>
         </StackPanel>
       </DockPanel>
     </Border>
@@ -1888,7 +1894,16 @@ try {
                 </Grid>
               </Border>
 
-              <TextBlock Text="Formato" Style="{StaticResource Label}" Margin="0,18,0,8"/>
+              <Grid Margin="0,18,0,8">
+                <TextBlock Text="Formato" Style="{StaticResource Label}" Margin="0" VerticalAlignment="Center"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                  <TextBlock Text="Um clique:" Foreground="{DynamicResource SubBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                  <Button x:Name="ProfCarBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Margin="0,0,6,0" Content="🚗 Música para o carro" ToolTip="MP3 em qualidade máxima (320 kbps)"/>
+                  <Button x:Name="ProfPodBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Margin="0,0,6,0" Content="🎙 Podcast leve" ToolTip="MP3 pequeno (128 kbps), bom para falas"/>
+                  <Button x:Name="ProfWhatsBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Margin="0,0,6,0" Content="💬 Vídeo para WhatsApp" ToolTip="Vídeo MP4 em 480p, leve para mandar no WhatsApp"/>
+                  <Button x:Name="ProfBestBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Content="✨ Melhor qualidade" ToolTip="Vídeo na melhor qualidade disponível"/>
+                </StackPanel>
+              </Grid>
               <UniformGrid Columns="3">
                 <RadioButton x:Name="OptVideo" Style="{StaticResource CardOption}" IsChecked="True" Margin="0,0,8,0">
                   <StackPanel>
@@ -2072,6 +2087,62 @@ try {
             </Grid>
           </StackPanel>
         </Border>
+      </Grid>
+
+      <!-- ===================== Painel do dono ===================== -->
+      <Grid x:Name="PanelOwner" Visibility="Collapsed" Margin="30,26,30,16">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <StackPanel>
+          <TextBlock Text="Painel do dono" Style="{StaticResource H1}"/>
+          <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,14" TextWrapping="Wrap" Text="Quantas vezes o Harry Downloads foi baixado, com base nos números públicos do GitHub. O programa não envia dados de ninguém: cada computador baixa uma vez a atualização de cada versão, então o maior número de downloads de atualização numa mesma versão é uma boa estimativa de quantos dispositivos usam o programa."/>
+        </StackPanel>
+        <UniformGrid Grid.Row="1" Columns="3" Margin="0,0,0,14">
+          <Border Style="{StaticResource Card}" Margin="0,0,10,0">
+            <StackPanel>
+              <TextBlock Text="Dispositivos em uso (estimativa)" Foreground="{DynamicResource SubBrush}" FontSize="12"/>
+              <TextBlock x:Name="OwnDevices" Text="–" FontSize="30" FontWeight="Bold" Foreground="{DynamicResource AccBrush}"/>
+              <TextBlock x:Name="OwnDevicesInfo" Foreground="{DynamicResource SubBrush}" FontSize="11" TextWrapping="Wrap"/>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource Card}" Margin="0,0,10,0">
+            <StackPanel>
+              <TextBlock Text="Downloads do instalador (.exe)" Foreground="{DynamicResource SubBrush}" FontSize="12"/>
+              <TextBlock x:Name="OwnInstalls" Text="–" FontSize="30" FontWeight="Bold"/>
+              <TextBlock Text="Pessoas que receberam o instalador e abriram o link" Foreground="{DynamicResource SubBrush}" FontSize="11" TextWrapping="Wrap"/>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <TextBlock Text="Atualizações baixadas (.zip)" Foreground="{DynamicResource SubBrush}" FontSize="12"/>
+              <TextBlock x:Name="OwnUpdates" Text="–" FontSize="30" FontWeight="Bold"/>
+              <TextBlock Text="Soma de todas as versões" Foreground="{DynamicResource SubBrush}" FontSize="11" TextWrapping="Wrap"/>
+            </StackPanel>
+          </Border>
+        </UniformGrid>
+        <Border Grid.Row="2" Style="{StaticResource Card}" Padding="6">
+          <ListView x:Name="OwnList" BorderThickness="0" FontSize="13">
+            <ListView.View>
+              <GridView>
+                <GridViewColumn Header="Versão" Width="100" DisplayMemberBinding="{Binding Versao}"/>
+                <GridViewColumn Header="Publicada em" Width="140" DisplayMemberBinding="{Binding Data}"/>
+                <GridViewColumn Header="Atualizações (.zip)" Width="150" DisplayMemberBinding="{Binding Zip}"/>
+                <GridViewColumn Header="Instalador (.exe)" Width="140" DisplayMemberBinding="{Binding Exe}"/>
+                <GridViewColumn Header="" Width="260">
+                  <GridViewColumn.CellTemplate>
+                    <DataTemplate>
+                      <Border Height="10" CornerRadius="5" Background="{DynamicResource AccBrush}" HorizontalAlignment="Left" Width="{Binding Barra}"/>
+                    </DataTemplate>
+                  </GridViewColumn.CellTemplate>
+                </GridViewColumn>
+              </GridView>
+            </ListView.View>
+          </ListView>
+        </Border>
+        <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,12,0,0">
+          <Button x:Name="OwnRefreshBtn" Style="{StaticResource PrimaryBtn}" Content="🔄  Atualizar números"/>
+          <Button x:Name="OwnHideBtn" Style="{StaticResource SecondaryBtn}" Content="Esconder esta aba" Margin="8,0,0,0"/>
+          <TextBlock x:Name="OwnStatus" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+        </StackPanel>
       </Grid>
 
       <!-- ===================== Painel: Enviar arquivos ===================== -->
@@ -2598,7 +2669,7 @@ $script:Os = @{ ApiKey = 'MyLHkXVWHCq9VXVhYF8XUADYnCXGbiqY'; User = ''; Pass = '
 $script:Tmdb = '1485bfd80bb152ed6521227ffee9d682'
 $script:Cfg = @{ Theme = 'auto'; Notify = $true; ClipWatch = $true; GhRepo = 'harryson012/-harry-downloads'; AutoUpd = $true
                  ToolsUpd = ''; DenoUpd = ''; LastSeen = ''
-                 Parallel = 2; Organize = $true; DupCheck = $true; Accent = 'roxo'; TrayClose = $true; Autostart = $false; TrayTip = $false; CanvaTip = $false }
+                 Parallel = 2; Organize = $true; DupCheck = $true; Accent = 'roxo'; TrayClose = $true; Autostart = $false; TrayTip = $false; CanvaTip = $false; Owner = $false; Wizard = $false }
 $script:hadConfig = Test-Path -LiteralPath $ConfigPath
 try {
     if (Test-Path -LiteralPath $ConfigPath) {
@@ -2613,7 +2684,7 @@ try {
         if ($null -ne $cfgFile.ClipWatch) { $script:Cfg.ClipWatch = [bool]$cfgFile.ClipWatch }
         if ($null -ne $cfgFile.AutoUpd) { $script:Cfg.AutoUpd = [bool]$cfgFile.AutoUpd }
         foreach ($k in @('ToolsUpd', 'DenoUpd', 'LastSeen', 'Accent')) { if ($cfgFile.$k) { $script:Cfg[$k] = "$($cfgFile.$k)" } }
-        foreach ($k in @('Organize', 'DupCheck', 'TrayClose', 'Autostart', 'TrayTip', 'CanvaTip')) { if ($null -ne $cfgFile.$k) { $script:Cfg[$k] = [bool]$cfgFile.$k } }
+        foreach ($k in @('Organize', 'DupCheck', 'TrayClose', 'Autostart', 'TrayTip', 'CanvaTip', 'Owner', 'Wizard')) { if ($null -ne $cfgFile.$k) { $script:Cfg[$k] = [bool]$cfgFile.$k } }
         if ($cfgFile.Parallel) { $script:Cfg.Parallel = [Math]::Min(3, [Math]::Max(1, [int]$cfgFile.Parallel)) }
         if ($cfgFile.OsUser) { $script:Os.User = "$($cfgFile.OsUser)" }
         if ($cfgFile.OsPass) {
@@ -2816,7 +2887,7 @@ function Save-Config {
        Theme = $script:Cfg.Theme; Notify = $script:Cfg.Notify; ClipWatch = $script:Cfg.ClipWatch; GhRepo = $script:Cfg.GhRepo; AutoUpd = $script:Cfg.AutoUpd
        ToolsUpd = $script:Cfg.ToolsUpd; DenoUpd = $script:Cfg.DenoUpd; LastSeen = $script:Cfg.LastSeen
        Parallel = $script:Cfg.Parallel; Organize = $script:Cfg.Organize; DupCheck = $script:Cfg.DupCheck; Accent = $script:Cfg.Accent
-       TrayClose = $script:Cfg.TrayClose; Autostart = $script:Cfg.Autostart; TrayTip = $script:Cfg.TrayTip; CanvaTip = $script:Cfg.CanvaTip } | ConvertTo-Json | Set-Content -LiteralPath $ConfigPath -Encoding UTF8
+       TrayClose = $script:Cfg.TrayClose; Autostart = $script:Cfg.Autostart; TrayTip = $script:Cfg.TrayTip; CanvaTip = $script:Cfg.CanvaTip; Owner = $script:Cfg.Owner; Wizard = $script:Cfg.Wizard } | ConvertTo-Json | Set-Content -LiteralPath $ConfigPath -Encoding UTF8
 }
 function Update-FolderUi {
     $ui.FolderText.Text = $script:Out
@@ -3050,6 +3121,7 @@ function Start-QueueJob($it) {
     })
     $script:running[$id] = @{ Item = $it; Sync = $js; V = -1 }
     $it.State = 'running'
+    Save-Queue
     $it.Status = 'Iniciando...'
     $it.Percent = 0
     $out = Get-ItemOut $it
@@ -3092,6 +3164,7 @@ function Finish-QueueItem($m) {
     if ($m.J -and $script:running.ContainsKey([int]$m.J)) { $r = $script:running[[int]$m.J]; $script:running.Remove([int]$m.J) }
     if (-not $r) { Pump-Queue; return }
     $it = $r.Item
+    $script:queueDirty = $true
     if ($m.ToolsUpd) { $script:Cfg.ToolsUpd = (Get-Date).ToString('o'); try { Save-Config } catch {} }
     $script:batch.N++
     $files = @($m.Files | Where-Object { $_ })
@@ -3429,6 +3502,7 @@ function Handle-Msg($m) {
         }
         'chan' { Handle-Chan $m }
         'xprog' { Handle-XProg $m }
+        'own' { Handle-OwnerStats $m }
         'canva' { Handle-Canva $m }
         'thumb' { $x = $ui.SendList.SelectedItem; if ($m.File -and $x -and $x.Path -eq $m.Src) { Set-SendThumbImage $m.File } elseif ($x -and $x.Path -eq $m.Src) { $ui.SendThumbText.Text = 'Sem prévia' } }
         'xdone' { Handle-XDone $m }
@@ -3683,7 +3757,7 @@ $ui.OptM4a.Add_Checked({ Update-FormatUi })
 
 function Show-Panel([string]$name) {
     if ($name -ne 'PanelTutorials' -and $script:playing) { $ui.Player.Pause(); $script:playing = $false; $ui.TutPlayBtn.Content = '▶  Continuar' }
-    foreach ($pn in @('PanelDownload', 'PanelSend', 'PanelChannels', 'PanelHistory', 'PanelMovies', 'PanelWatch', 'PanelTutorials', 'PanelSettings')) {
+    foreach ($pn in @('PanelDownload', 'PanelSend', 'PanelChannels', 'PanelHistory', 'PanelMovies', 'PanelWatch', 'PanelTutorials', 'PanelSettings', 'PanelOwner')) {
         $ui[$pn].Visibility = if ($pn -eq $name) { 'Visible' } else { 'Collapsed' }
     }
 }
@@ -3694,6 +3768,7 @@ $ui.NavSettings.Add_Checked({ Show-Panel 'PanelSettings' })
 $ui.NavHistory.Add_Checked({ Show-Panel 'PanelHistory' })
 $ui.NavChannels.Add_Checked({ Show-Panel 'PanelChannels' })
 $ui.NavSend.Add_Checked({ Show-Panel 'PanelSend' })
+$ui.NavOwner.Add_Checked({ Show-Panel 'PanelOwner'; if (-not $script:ownLoaded) { Start-OwnerStats } })
 $ui.NavTutorials.Add_Checked({ Show-Panel 'PanelTutorials' })
 
 $script:playing = $false
@@ -4128,6 +4203,7 @@ $win.Add_Closing({
     try { $ghTimer.Stop() } catch {}
     try { $toolsTimer.Stop() } catch {}
     try { $trayTimer.Stop(); $chanTimer.Stop() } catch {}
+    try { Save-Queue } catch {}
 })
 $win.Add_Closed({ try { [System.Windows.Threading.Dispatcher]::CurrentDispatcher.BeginInvokeShutdown('Background') } catch {} })
 
@@ -4777,6 +4853,241 @@ function Update-SendThumb {
 }
 $ui.SendList.Add_SelectionChanged({ Update-SendThumb })
 
+# ---------- Fila salva ----------
+$QueuePath = Join-Path $AppDir 'fila.json'
+$script:queueDirty = $false
+function Save-Queue {
+    $script:queueDirty = $false
+    if ($SelfTest -and -not $env:HARRY_QUEUETEST) { return }
+    try {
+        $itens = @($script:queue | Where-Object { $_.State -in @('pending', 'running') } | ForEach-Object {
+            [ordered]@{ Url = $_.Url; Mode = $_.Mode; Quality = $_.Quality; Bitrate = $_.Bitrate; Playlist = $_.Playlist; Subs = $_.Subs
+                        Items = $_.Items; ClipStart = $_.ClipStart; ClipEnd = $_.ClipEnd; Title = $_.Title; Archive = $_.Archive; Folder = $_.Folder }
+        })
+        if ($itens.Count -eq 0) { Remove-Item -LiteralPath $QueuePath -Force -ErrorAction SilentlyContinue; return }
+        New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
+        [IO.File]::WriteAllText($QueuePath, (ConvertTo-Json -InputObject $itens -Depth 3), [Text.Encoding]::UTF8)
+    } catch {}
+}
+function Restore-Queue {
+    if (-not (Test-Path -LiteralPath $QueuePath)) { return 0 }
+    $n = 0
+    try {
+        foreach ($x in @([IO.File]::ReadAllText($QueuePath, [Text.Encoding]::UTF8) | ConvertFrom-Json)) {
+            if (-not $x -or -not $x.Url) { continue }
+            $it = New-QItem "$($x.Url)" "$($x.Mode)" "$($x.Quality)" "$($x.Bitrate)" ([bool]$x.Playlist) ([bool]$x.Subs) $(if ($x.Items) { "$($x.Items)" } else { $null }) $(if ($x.ClipStart) { "$($x.ClipStart)" } else { $null }) $(if ($x.ClipEnd) { "$($x.ClipEnd)" } else { $null }) "$($x.Title)"
+            if ($x.Archive) { $it.Archive = "$($x.Archive)" }
+            if ($x.Folder) { $it.Folder = "$($x.Folder)" }
+            $it.Status = 'Retomado: aguardando'
+            $script:queue.Add($it)
+            $n++
+        }
+    } catch { Write-LogFile "Não consegui retomar a fila: $($_.Exception.Message)" }
+    if ($n -gt 0) {
+        $ui.QueueCard.Visibility = 'Visible'
+        $ui.StatusText.Text = "↻  $n download(s) da última vez voltaram para a fila e vão continuar de onde pararam."
+        Write-LogFile "Fila retomada: $n item(ns)."
+    }
+    return $n
+}
+$script:queue.Add_CollectionChanged({ $script:queueDirty = $true })
+$queueSaveTimer = New-Object System.Windows.Threading.DispatcherTimer
+$queueSaveTimer.Interval = [TimeSpan]::FromSeconds(2)
+$queueSaveTimer.Add_Tick({ if ($script:queueDirty) { Save-Queue } })
+$queueSaveTimer.Start()
+
+# ---------- Perfis de um clique ----------
+function Apply-Profile([string]$nome) {
+    switch ($nome) {
+        'carro' { $ui.OptMp3.IsChecked = $true; $ui.BitrateBox.SelectedIndex = 0; $txt = 'Música para o carro (MP3 320 kbps)' }
+        'podcast' { $ui.OptMp3.IsChecked = $true; $ui.BitrateBox.SelectedIndex = 2; $txt = 'Podcast leve (MP3 128 kbps)' }
+        'whats' { $ui.OptVideo.IsChecked = $true; $ui.QualityBox.SelectedIndex = 3; $txt = 'Vídeo para WhatsApp (MP4 480p)' }
+        default { $ui.OptVideo.IsChecked = $true; $ui.QualityBox.SelectedIndex = 0; $txt = 'Melhor qualidade' }
+    }
+    $u = $ui.UrlBox.Text.Trim()
+    if ($u -or $script:multi -or $script:pasted) {
+        $ui.StatusText.Text = "Perfil: $txt"
+        $ui.DownloadBtn.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent)))
+    } else {
+        $ui.StatusText.Text = "Perfil escolhido: $txt. Agora cole o link e clique em Baixar."
+        $ui.UrlBox.Focus() | Out-Null
+    }
+}
+$ui.ProfCarBtn.Add_Click({ Apply-Profile 'carro' })
+$ui.ProfPodBtn.Add_Click({ Apply-Profile 'podcast' })
+$ui.ProfWhatsBtn.Add_Click({ Apply-Profile 'whats' })
+$ui.ProfBestBtn.Add_Click({ Apply-Profile 'melhor' })
+
+# ---------- Painel do dono ----------
+$JobOwnerStats = @'
+try {
+    $h = @{ 'Accept' = 'application/vnd.github+json'; 'User-Agent' = 'HarryDownloads' }
+    $rels = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases?per_page=100" -Headers $h -TimeoutSec 30
+    $lista = @()
+    foreach ($r in @($rels)) {
+        $zip = 0; $exe = 0
+        foreach ($a in @($r.assets)) {
+            if ($a.name -like '*.zip') { $zip += [int]$a.download_count }
+            elseif ($a.name -like '*.exe') { $exe += [int]$a.download_count }
+        }
+        $lista += @{ Versao = "$($r.tag_name)"; Data = "$($r.published_at)"; Zip = $zip; Exe = $exe }
+    }
+    Send @{ T = 'own'; Ok = $true; Lista = $lista }
+} catch { Send @{ T = 'own'; Ok = $false; Msg = $_.Exception.Message } }
+'@
+function Start-OwnerStats {
+    $ui.OwnStatus.Text = 'Buscando os números no GitHub...'
+    $ui.OwnRefreshBtn.IsEnabled = $false
+    Start-Bg $JobOwnerStats @{ Repo = $script:Cfg.GhRepo }
+}
+function Handle-OwnerStats($m) {
+    $ui.OwnRefreshBtn.IsEnabled = $true
+    if (-not $m.Ok) { $ui.OwnStatus.Text = "⚠  Não consegui buscar os números: $($m.Msg)"; return }
+    $script:ownLoaded = $true
+    $l = @($m.Lista)
+    $max = 1; foreach ($x in $l) { if ($x.Zip + $x.Exe -gt $max) { $max = $x.Zip + $x.Exe } }
+    $rows = foreach ($x in $l) {
+        $d = ''; try { $d = ([datetime]$x.Data).ToLocalTime().ToString('dd/MM/yyyy HH:mm') } catch {}
+        [pscustomobject]@{ Versao = $x.Versao; Data = $d; Zip = $x.Zip; Exe = $x.Exe; Barra = [Math]::Max(2, [int](250 * ($x.Zip + $x.Exe) / $max)) }
+    }
+    $ui.OwnList.ItemsSource = @($rows)
+    $sumZip = ($l | ForEach-Object { $_.Zip } | Measure-Object -Sum).Sum
+    $sumExe = ($l | ForEach-Object { $_.Exe } | Measure-Object -Sum).Sum
+    # cada dispositivo baixa uma vez a atualização de cada versão: o pico por versão estima os dispositivos
+    $pico = $l | Sort-Object { $_.Zip } -Descending | Select-Object -First 1
+    $ui.OwnDevices.Text = if ($pico) { "$($pico.Zip)" } else { '0' }
+    $ui.OwnDevicesInfo.Text = if ($pico) { "Maior número de atualizações numa versão ($($pico.Versao)). Versões novas levam até 3 horas para chegar a todos." } else { '' }
+    $ui.OwnInstalls.Text = "$sumExe"
+    $ui.OwnUpdates.Text = "$sumZip"
+    $ui.OwnStatus.Text = "Atualizado às $((Get-Date).ToString('HH:mm')). $($l.Count) versões publicadas."
+}
+function Set-OwnerTab([bool]$on) {
+    $script:Cfg.Owner = $on
+    try { Save-Config } catch {}
+    $ui.NavOwner.Visibility = if ($on) { 'Visible' } else { 'Collapsed' }
+    if ($on) { $ui.NavOwner.IsChecked = $true } elseif ($ui.NavOwner.IsChecked) { $ui.NavDownload.IsChecked = $true }
+}
+$ui.OwnRefreshBtn.Add_Click({ Start-OwnerStats })
+$ui.OwnHideBtn.Add_Click({ Set-OwnerTab $false; $ui.StatusText.Text = 'Painel do dono escondido. Para mostrar de novo: Ctrl+Shift+D.' })
+$ui.NavOwner.Visibility = if ($script:Cfg.Owner) { 'Visible' } else { 'Collapsed' }
+$win.Add_PreviewKeyDown({
+    param($s, $e)
+    $mods = [System.Windows.Input.Keyboard]::Modifiers
+    if ($e.Key -eq 'D' -and ($mods -band [System.Windows.Input.ModifierKeys]::Control) -and ($mods -band [System.Windows.Input.ModifierKeys]::Shift)) {
+        Set-OwnerTab (-not $script:Cfg.Owner)
+        $e.Handled = $true
+    }
+})
+
+# ---------- Primeira abertura guiada ----------
+function New-Wizard {
+    $c = if ($script:isDark) { @{ bg = '#14121C'; card = '#1F1B2C'; ink = '#ECEAF6'; sub = '#A9A4C0' } } else { @{ bg = '#F4F5FA'; card = '#FFFFFF'; ink = '#1B1730'; sub = '#6B6880' } }
+    [xml]$wx = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Bem-vindo ao Harry Downloads" Width="580" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+        Background="$($c.bg)" FontFamily="Segoe UI" FontSize="14" Foreground="$($c.ink)">
+  <StackPanel Margin="26,22">
+    <TextBlock x:Name="WzStep" Text="Passo 1 de 3" Foreground="$($c.sub)" FontSize="12"/>
+    <Border Background="$($c.card)" CornerRadius="12" Padding="20,16" Margin="0,8,0,0" MinHeight="230">
+      <Grid>
+        <StackPanel x:Name="WzP1">
+          <TextBlock Text="👋  Bem-vindo ao Harry Downloads!" FontSize="20" FontWeight="Bold"/>
+          <TextBlock TextWrapping="Wrap" Margin="0,10,0,0" Foreground="$($c.sub)" Text="Com ele você baixa vídeos e músicas de vários sites, encontra filmes livres e envia arquivos grandes por link. Antes de começar, escolha onde os downloads vão ficar."/>
+          <TextBlock Text="Pasta dos downloads" FontWeight="SemiBold" Margin="0,18,0,4"/>
+          <TextBlock x:Name="WzFolder" TextWrapping="Wrap" Foreground="$($c.sub)"/>
+          <Button x:Name="WzFolderBtn" Content="Escolher outra pasta..." HorizontalAlignment="Left" Margin="0,10,0,0" Padding="14,6"/>
+        </StackPanel>
+        <StackPanel x:Name="WzP2" Visibility="Collapsed">
+          <TextBlock Text="🎨  Do seu jeito" FontSize="20" FontWeight="Bold"/>
+          <TextBlock Text="Tema" FontWeight="SemiBold" Margin="0,16,0,6"/>
+          <StackPanel Orientation="Horizontal">
+            <RadioButton x:Name="WzAuto" Content="Igual ao Windows" Margin="0,0,16,0" Foreground="$($c.ink)" IsChecked="True"/>
+            <RadioButton x:Name="WzLight" Content="Claro" Margin="0,0,16,0" Foreground="$($c.ink)"/>
+            <RadioButton x:Name="WzDark" Content="Escuro" Foreground="$($c.ink)"/>
+          </StackPanel>
+          <TextBlock Text="Cor do programa" FontWeight="SemiBold" Margin="0,16,0,6"/>
+          <WrapPanel x:Name="WzColors"/>
+          <CheckBox x:Name="WzTray" Content="Continuar perto do relógio quando eu fechar a janela" Margin="0,16,0,0" Foreground="$($c.ink)" IsChecked="True"/>
+        </StackPanel>
+        <StackPanel x:Name="WzP3" Visibility="Collapsed">
+          <TextBlock Text="🚀  Pronto! Como baixar" FontSize="20" FontWeight="Bold"/>
+          <TextBlock TextWrapping="Wrap" Margin="0,12,0,0" Text="1.  Copie o link do vídeo ou da música (no navegador ou no app)."/>
+          <TextBlock TextWrapping="Wrap" Margin="0,6,0,0" Text="2.  Volte para o Harry Downloads: o link aparece sozinho (ou clique em Colar)."/>
+          <TextBlock TextWrapping="Wrap" Margin="0,6,0,0" Text="3.  Escolha o formato, ou um dos botões de um clique, como Música para o carro."/>
+          <TextBlock TextWrapping="Wrap" Margin="0,6,0,0" Text="4.  Clique em Baixar. Pronto!"/>
+          <TextBlock TextWrapping="Wrap" Margin="0,14,0,0" Foreground="$($c.sub)" Text="Na seção Tutoriais tem vídeos curtos, com narração, de cada parte do programa."/>
+          <CheckBox x:Name="WzTut" Content="Abrir o primeiro tutorial agora" Margin="0,12,0,0" Foreground="$($c.ink)"/>
+        </StackPanel>
+      </Grid>
+    </Border>
+    <Grid Margin="0,16,0,0">
+      <Button x:Name="WzBack" Content="Voltar" HorizontalAlignment="Left" Padding="18,8" Visibility="Hidden"/>
+      <Button x:Name="WzNext" Content="Próximo" HorizontalAlignment="Right" Padding="26,9" Background="$($script:AccHex)" Foreground="White" BorderThickness="0" FontWeight="SemiBold" IsDefault="True"/>
+    </Grid>
+  </StackPanel>
+</Window>
+"@
+    $w = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $wx))
+    $script:wz = @{ Win = $w; Page = 1; OpenTut = $false }
+    foreach ($n in @('WzStep', 'WzP1', 'WzP2', 'WzP3', 'WzFolder', 'WzFolderBtn', 'WzAuto', 'WzLight', 'WzDark', 'WzColors', 'WzTray', 'WzTut', 'WzBack', 'WzNext')) { $script:wz[$n] = $w.FindName($n) }
+    $script:wz.WzFolder.Text = $script:Out
+    $script:wz.WzTray.IsChecked = [bool]$script:Cfg.TrayClose
+    switch ($script:Cfg.Theme) { 'light' { $script:wz.WzLight.IsChecked = $true } 'dark' { $script:wz.WzDark.IsChecked = $true } default { $script:wz.WzAuto.IsChecked = $true } }
+    foreach ($k in $Accents.Keys) {
+        $b = New-Object System.Windows.Controls.Button
+        $b.Width = 34; $b.Height = 34; $b.Margin = '0,0,8,0'; $b.Cursor = 'Hand'; $b.Tag = $k
+        $b.ToolTip = $k.Substring(0, 1).ToUpper() + $k.Substring(1)
+        $b.Background = (New-Object System.Windows.Media.BrushConverter).ConvertFromString($Accents[$k].Acc)
+        $b.BorderThickness = if ($k -eq $script:Cfg.Accent) { '3' } else { '0' }
+        $b.BorderBrush = 'White'
+        $b.Add_Click({ param($s, $e) Set-WizardColor $s })
+        [void]$script:wz.WzColors.Children.Add($b)
+    }
+    $script:wz.WzAuto.Add_Checked({ Set-WizardTheme 'auto' })
+    $script:wz.WzLight.Add_Checked({ Set-WizardTheme 'light' })
+    $script:wz.WzDark.Add_Checked({ Set-WizardTheme 'dark' })
+    $script:wz.WzFolderBtn.Add_Click({
+        $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+        $dlg.Description = 'Escolha onde salvar os downloads'
+        $dlg.SelectedPath = $script:Out
+        if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { $script:Out = $dlg.SelectedPath; Save-Config; Update-FolderUi; $script:wz.WzFolder.Text = $script:Out }
+    })
+    $script:wz.WzBack.Add_Click({ if ($script:wz.Page -gt 1) { $script:wz.Page--; Show-WizardPage } })
+    $script:wz.WzNext.Add_Click({
+        if ($script:wz.Page -lt 3) { $script:wz.Page++; Show-WizardPage; return }
+        $script:Cfg.TrayClose = [bool]$script:wz.WzTray.IsChecked
+        try { $ui.TrayChk.IsChecked = $script:Cfg.TrayClose } catch {}
+        $script:wz.OpenTut = [bool]$script:wz.WzTut.IsChecked
+        try { $script:wz.Win.DialogResult = $true } catch { $script:wz.Win.Close() }
+    })
+    Show-WizardPage
+    return $script:wz
+}
+function Set-WizardTheme([string]$t) { $script:Cfg.Theme = $t; Apply-Theme; try { Save-Config } catch {} }
+function Set-WizardColor($btn) {
+    $script:Cfg.Accent = "$($btn.Tag)"; Apply-Theme; try { Save-Config } catch {}
+    foreach ($o in $script:wz.WzColors.Children) { $o.BorderThickness = if ([object]::ReferenceEquals($o, $btn)) { '3' } else { '0' } }
+    $script:wz.WzNext.Background = (New-Object System.Windows.Media.BrushConverter).ConvertFromString($script:AccHex)
+}
+function Show-WizardPage {
+    $p = $script:wz.Page
+    $script:wz.WzP1.Visibility = if ($p -eq 1) { 'Visible' } else { 'Collapsed' }
+    $script:wz.WzP2.Visibility = if ($p -eq 2) { 'Visible' } else { 'Collapsed' }
+    $script:wz.WzP3.Visibility = if ($p -eq 3) { 'Visible' } else { 'Collapsed' }
+    $script:wz.WzStep.Text = "Passo $p de 3"
+    $script:wz.WzBack.Visibility = if ($p -gt 1) { 'Visible' } else { 'Hidden' }
+    $script:wz.WzNext.Content = if ($p -lt 3) { 'Próximo' } else { 'Começar' }
+}
+function Show-Wizard {
+    $st = New-Wizard
+    $st.Win.Owner = $win
+    [void]$st.Win.ShowDialog()
+    $script:Cfg.Wizard = $true
+    try { Save-Config } catch {}
+    try { $ui.AccentBox.SelectedIndex = [Math]::Max(0, [array]::IndexOf(@($Accents.Keys), "$($script:Cfg.Accent)")) } catch {}
+    if ($st.OpenTut) { $ui.NavTutorials.IsChecked = $true }
+}
+
 # ---------- Backup ----------
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 function Save-Backup([string]$file) {
@@ -4784,7 +5095,7 @@ function Save-Backup([string]$file) {
     if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force }
     $zip = [System.IO.Compression.ZipFile]::Open($file, 'Create')
     try {
-        foreach ($n in @('config.json', 'historico.json', 'canais.json', 'enviados.json')) {
+        foreach ($n in @('config.json', 'historico.json', 'canais.json', 'enviados.json', 'fila.json')) {
             $f = Join-Path $AppDir $n
             if (Test-Path -LiteralPath $f) { [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f, $n) }
         }
@@ -4796,7 +5107,7 @@ function Save-Backup([string]$file) {
 function Restore-Backup([string]$file) {
     $zip = [System.IO.Compression.ZipFile]::OpenRead($file)
     try {
-        $ents = @($zip.Entries | Where-Object { $_.FullName -in @('config.json', 'historico.json', 'canais.json', 'enviados.json') -or $_.FullName -match '^canais/[\w-]+\.txt$' })
+        $ents = @($zip.Entries | Where-Object { $_.FullName -in @('config.json', 'historico.json', 'canais.json', 'enviados.json', 'fila.json') -or $_.FullName -match '^canais/[\w-]+\.txt$' })
         if (-not ($ents | Where-Object { $_.FullName -in @('config.json', 'historico.json') })) { throw 'Esse arquivo não é um backup do Harry Downloads.' }
         New-Item -ItemType Directory -Force -Path $ChanDir | Out-Null
         foreach ($e in $ents) {
@@ -4911,6 +5222,9 @@ $win.Add_ContentRendered({
     try { Load-Tutorials } catch {}
     try { [void](Offer-Update) } catch {}
     try {
+        if (-not $script:hadConfig -and -not $script:Cfg.Wizard -and -not $SelfTest -and -not $Tray) { Show-Wizard }
+    } catch { Write-LogFile "Assistente: $($_.Exception.Message)" }
+    try {
         if ($script:Cfg.LastSeen -ne $AppVersion) {
             $show = $script:hadConfig -and ((-not $script:Cfg.LastSeen) -or ([version]$script:Cfg.LastSeen -lt [version]$AppVersion))
             $prev = $script:Cfg.LastSeen
@@ -4937,6 +5251,7 @@ $denoLast = [datetime]::MinValue
 try { if ($script:Cfg.DenoUpd) { $denoLast = [datetime]::Parse($script:Cfg.DenoUpd) } } catch {}
 if (-not $SelfTest) { Start-Bg $JobTools @{ Deno = (((Get-Date) - $denoLast).TotalDays -ge 7) } 'tools' }
 Load-Channels
+if (-not $SelfTest) { try { [void](Restore-Queue) } catch {} }
 if ($script:Cfg.TrayClose -or $Tray) { try { Ensure-Tray } catch {} }
 $timer.Start()
 $ui.UrlBox.Focus() | Out-Null
@@ -5062,11 +5377,54 @@ if ($SelfTest) {
             if ($u -notmatch '^https://github\.com/.+/issues/new\?title=') { throw "endereço errado: $u" }
             if ($env:USERNAME -and $u.Contains([Uri]::EscapeDataString($env:USERNAME))) { throw 'o nome do usuário apareceu no relato' }
         }
+        Self-Step 'perfis de um clique' {
+            $ui.NavDownload.IsChecked = $true
+            $ui.UrlBox.Text = ''
+            Apply-Profile 'carro'
+            if (-not $ui.OptMp3.IsChecked -or $ui.BitrateBox.SelectedIndex -ne 0) { throw 'perfil carro errado' }
+            Apply-Profile 'whats'
+            if (-not $ui.OptVideo.IsChecked -or $ui.QualityBox.SelectedIndex -ne 3) { throw 'perfil WhatsApp errado' }
+            Apply-Profile 'melhor'
+        }
+        Self-Step 'fila salva' {
+            $env:HARRY_QUEUETEST = '1'
+            $it = New-QItem 'https://vimeo.com/76979871' 'mp3' '' '192' $false $false $null $null $null 'fila teste'
+            $script:queue.Add($it)
+            Save-Queue
+            if (-not (Test-Path -LiteralPath $QueuePath)) { throw 'fila.json não foi criado' }
+            [void]$script:queue.Remove($it)
+            $n = Restore-Queue
+            if ($n -ne 1) { throw "retomou $n itens" }
+            $volta = @($script:queue | Where-Object { $_.Url -eq 'https://vimeo.com/76979871' })
+            foreach ($v in $volta) { [void]$script:queue.Remove($v) }
+            Save-Queue
+            if (Test-Path -LiteralPath $QueuePath) { throw 'fila.json não foi apagado com a fila vazia' }
+            $env:HARRY_QUEUETEST = ''
+        }
+        Self-Step 'assistente' {
+            $st = New-Wizard
+            $st.WzNext.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent)))
+            if ($st.Page -ne 2) { throw 'não foi para o passo 2' }
+            $st.WzColors.Children[1].RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent)))
+            if ($script:Cfg.Accent -ne 'azul') { throw 'a cor não mudou' }
+            $st.WzNext.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent)))
+            if ($st.Page -ne 3) { throw 'não foi para o passo 3' }
+            $st.Win.Close()
+            $script:Cfg.Accent = 'roxo'; Apply-Theme
+        }
+        Self-Step 'painel do dono' {
+            Set-OwnerTab $true
+            Handle-OwnerStats @{ T = 'own'; Ok = $true; Lista = @(@{ Versao = 'v1.0.0'; Data = '2026-12-01T10:00:00Z'; Zip = 7; Exe = 3 }, @{ Versao = 'v0.9.0'; Data = '2026-11-30T10:00:00Z'; Zip = 5; Exe = 2 }) }
+            if ($ui.OwnDevices.Text -ne '7' -or $ui.OwnInstalls.Text -ne '5' -or $ui.OwnUpdates.Text -ne '12') { throw "números errados: $($ui.OwnDevices.Text)/$($ui.OwnInstalls.Text)/$($ui.OwnUpdates.Text)" }
+            Set-OwnerTab $false
+        }
         Self-Step 'tempo de abertura' { $script:selfLog.Add("INFO  janela aberta em $($script:openMs) ms") }
         Self-Step 'fotos da tela' {
             $dir = Join-Path $env:TEMP 'harry-capturas'
             New-Item -ItemType Directory -Force -Path $dir | Out-Null
-            $paineis = @(@('NavDownload', '1-baixar'), @('NavMovies', '2-filmes'), @('NavChannels', '3-canais'), @('NavSend', '4-enviar'), @('NavWatch', '5-onde-assistir'), @('NavHistory', '6-historico'), @('NavTutorials', '7-tutoriais'), @('NavSettings', '8-configuracoes'))
+            $paineis = @(@('NavDownload', '1-baixar'), @('NavMovies', '2-filmes'), @('NavChannels', '3-canais'), @('NavSend', '4-enviar'), @('NavWatch', '5-onde-assistir'), @('NavHistory', '6-historico'), @('NavTutorials', '7-tutoriais'), @('NavSettings', '8-configuracoes'), @('NavOwner', '9-painel-do-dono'))
+            $ui.NavOwner.Visibility = 'Visible'
+            Handle-OwnerStats @{ T = 'own'; Ok = $true; Lista = @(@{ Versao = 'v1.10.0'; Data = '2026-12-01T10:00:00Z'; Zip = 14; Exe = 6 }, @{ Versao = 'v1.9.0'; Data = '2026-12-01T09:00:00Z'; Zip = 22; Exe = 9 }, @{ Versao = 'v1.8.5'; Data = '2026-11-30T10:00:00Z'; Zip = 19; Exe = 4 }) }
             foreach ($tema in @('light', 'dark')) {
                 $script:Cfg.Theme = $tema; Apply-Theme
                 foreach ($pn in $paineis) {
@@ -5087,7 +5445,7 @@ if ($SelfTest) {
                     $fs = [IO.File]::Create((Join-Path $dir "$($pn[1])-$tema.png")); $enc.Save($fs); $fs.Dispose()
                 }
             }
-            $script:Cfg.Theme = 'auto'; Apply-Theme; $ui.NavDownload.IsChecked = $true
+            $script:Cfg.Theme = 'auto'; Apply-Theme; $ui.NavDownload.IsChecked = $true; $ui.NavOwner.Visibility = 'Collapsed'
             $script:selfLog.Add("INFO  fotos da tela: $((Get-ChildItem $dir -Filter *.png).Count)")
         }
         Self-Step 'novidades (montagem)' { if (@($Novidades.Keys)[0] -ne $AppVersion) { throw "a primeira versão em Novidades não é $AppVersion" } }
@@ -5109,6 +5467,7 @@ if ($SelfTest) {
                 $left = @($script:queue | Where-Object { $_.State -in @('pending', 'running') }).Count
                 if ($left -gt 0 -and ((Get-Date) - $script:netStart).TotalMinutes -lt 8) { return }
                 # depois dos downloads: envia o MP3 baixado pelos dois serviços de envio
+                if (-not $script:ownTried) { $script:ownTried = $true; Start-OwnerStats }
                 if (-not $script:netX) { $script:netX = @(@('gofile', '', ''), @('gofile', '', 'deno-nome'), @('gofile', '', 'bloq'), @('gofile', '', 'bloq2')); $script:netXi = 0 }
                 if ($script:sending -and ((Get-Date) - $script:netStart).TotalMinutes -lt 12) { return }
                 if ($script:netXi -gt 0) { $script:selfLog.Add("ENVIO $($script:netX[$script:netXi - 1][0]) $($script:netX[$script:netXi - 1][2]): $($ui.SendStatus.Text) | link: $(if ($ui.SendResult.Visibility -eq 'Visible') { $ui.SendLink.Text } else { '-' })") }
@@ -5126,6 +5485,7 @@ if ($SelfTest) {
                     }
                 }
                 $script:netTimer.Stop()
+                $script:selfLog.Add("PAINEL DO DONO: dispositivos=$($ui.OwnDevices.Text) instalador=$($ui.OwnInstalls.Text) atualizacoes=$($ui.OwnUpdates.Text) | $($ui.OwnStatus.Text)")
                 foreach ($q in $script:queue) { $script:selfLog.Add("DOWNLOAD $($q.State) | $($q.Kind) | $($q.Title) | $($q.Status)") }
                 if (Test-Path -LiteralPath $script:Out) { Get-ChildItem -LiteralPath $script:Out -Recurse -File | ForEach-Object { $script:selfLog.Add("ARQUIVO $($_.FullName.Substring($script:Out.Length)) ($($_.Length) bytes)") } }
                 $script:selfLog.Add('--- detalhes ---')

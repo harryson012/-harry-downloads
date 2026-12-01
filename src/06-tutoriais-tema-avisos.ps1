@@ -83,7 +83,7 @@ function Save-Config {
        Theme = $script:Cfg.Theme; Notify = $script:Cfg.Notify; ClipWatch = $script:Cfg.ClipWatch; GhRepo = $script:Cfg.GhRepo; AutoUpd = $script:Cfg.AutoUpd
        ToolsUpd = $script:Cfg.ToolsUpd; DenoUpd = $script:Cfg.DenoUpd; LastSeen = $script:Cfg.LastSeen
        Parallel = $script:Cfg.Parallel; Organize = $script:Cfg.Organize; DupCheck = $script:Cfg.DupCheck; Accent = $script:Cfg.Accent
-       TrayClose = $script:Cfg.TrayClose; Autostart = $script:Cfg.Autostart; TrayTip = $script:Cfg.TrayTip; CanvaTip = $script:Cfg.CanvaTip } | ConvertTo-Json | Set-Content -LiteralPath $ConfigPath -Encoding UTF8
+       TrayClose = $script:Cfg.TrayClose; Autostart = $script:Cfg.Autostart; TrayTip = $script:Cfg.TrayTip; CanvaTip = $script:Cfg.CanvaTip; Owner = $script:Cfg.Owner; Wizard = $script:Cfg.Wizard } | ConvertTo-Json | Set-Content -LiteralPath $ConfigPath -Encoding UTF8
 }
 function Update-FolderUi {
     $ui.FolderText.Text = $script:Out

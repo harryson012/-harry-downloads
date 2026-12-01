@@ -11,9 +11,14 @@ param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest)
 $script:t0 = [Diagnostics.Stopwatch]::StartNew()
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.9.0'
+$AppVersion = '1.10.0'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.10.0' = @(
+        'Perfis de um clique na aba Baixar: Música para o carro, Podcast leve, Vídeo para WhatsApp e Melhor qualidade.',
+        'A fila de downloads fica salva: se o computador desligar no meio, ela volta na próxima vez que o programa abrir e continua de onde parou.',
+        'Quem instala o programa pela primeira vez vê um passo a passo rápido: pasta, aparência e como baixar.'
+    )
     '1.9.0' = @(
         'As caixas de escolha (tema, qualidade, prazo do link etc.) agora seguem o visual do programa, também no modo escuro.',
         'Botão Usar no Canva no Histórico: abre o Canva e deixa o arquivo pronto para colocar no seu design.',

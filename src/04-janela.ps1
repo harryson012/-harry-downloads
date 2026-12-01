@@ -341,6 +341,7 @@ try {
           <RadioButton x:Name="NavHistory" Style="{StaticResource NavBtn}" Content="🕘   Histórico"/>
           <RadioButton x:Name="NavTutorials" Style="{StaticResource NavBtn}" Content="▶   Tutoriais"/>
           <RadioButton x:Name="NavSettings" Style="{StaticResource NavBtn}" Content="⚙   Configurações"/>
+          <RadioButton x:Name="NavOwner" Style="{StaticResource NavBtn}" Content="📊   Painel do dono" Visibility="Collapsed"/>
         </StackPanel>
       </DockPanel>
     </Border>
@@ -384,7 +385,16 @@ try {
                 </Grid>
               </Border>
 
-              <TextBlock Text="Formato" Style="{StaticResource Label}" Margin="0,18,0,8"/>
+              <Grid Margin="0,18,0,8">
+                <TextBlock Text="Formato" Style="{StaticResource Label}" Margin="0" VerticalAlignment="Center"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                  <TextBlock Text="Um clique:" Foreground="{DynamicResource SubBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                  <Button x:Name="ProfCarBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Margin="0,0,6,0" Content="🚗 Música para o carro" ToolTip="MP3 em qualidade máxima (320 kbps)"/>
+                  <Button x:Name="ProfPodBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Margin="0,0,6,0" Content="🎙 Podcast leve" ToolTip="MP3 pequeno (128 kbps), bom para falas"/>
+                  <Button x:Name="ProfWhatsBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Margin="0,0,6,0" Content="💬 Vídeo para WhatsApp" ToolTip="Vídeo MP4 em 480p, leve para mandar no WhatsApp"/>
+                  <Button x:Name="ProfBestBtn" Style="{StaticResource SecondaryBtn}" Padding="10,4" FontSize="12" Content="✨ Melhor qualidade" ToolTip="Vídeo na melhor qualidade disponível"/>
+                </StackPanel>
+              </Grid>
               <UniformGrid Columns="3">
                 <RadioButton x:Name="OptVideo" Style="{StaticResource CardOption}" IsChecked="True" Margin="0,0,8,0">
                   <StackPanel>
@@ -568,6 +578,62 @@ try {
             </Grid>
           </StackPanel>
         </Border>
+      </Grid>
+
+      <!-- ===================== Painel do dono ===================== -->
+      <Grid x:Name="PanelOwner" Visibility="Collapsed" Margin="30,26,30,16">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <StackPanel>
+          <TextBlock Text="Painel do dono" Style="{StaticResource H1}"/>
+          <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,14" TextWrapping="Wrap" Text="Quantas vezes o Harry Downloads foi baixado, com base nos números públicos do GitHub. O programa não envia dados de ninguém: cada computador baixa uma vez a atualização de cada versão, então o maior número de downloads de atualização numa mesma versão é uma boa estimativa de quantos dispositivos usam o programa."/>
+        </StackPanel>
+        <UniformGrid Grid.Row="1" Columns="3" Margin="0,0,0,14">
+          <Border Style="{StaticResource Card}" Margin="0,0,10,0">
+            <StackPanel>
+              <TextBlock Text="Dispositivos em uso (estimativa)" Foreground="{DynamicResource SubBrush}" FontSize="12"/>
+              <TextBlock x:Name="OwnDevices" Text="–" FontSize="30" FontWeight="Bold" Foreground="{DynamicResource AccBrush}"/>
+              <TextBlock x:Name="OwnDevicesInfo" Foreground="{DynamicResource SubBrush}" FontSize="11" TextWrapping="Wrap"/>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource Card}" Margin="0,0,10,0">
+            <StackPanel>
+              <TextBlock Text="Downloads do instalador (.exe)" Foreground="{DynamicResource SubBrush}" FontSize="12"/>
+              <TextBlock x:Name="OwnInstalls" Text="–" FontSize="30" FontWeight="Bold"/>
+              <TextBlock Text="Pessoas que receberam o instalador e abriram o link" Foreground="{DynamicResource SubBrush}" FontSize="11" TextWrapping="Wrap"/>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <TextBlock Text="Atualizações baixadas (.zip)" Foreground="{DynamicResource SubBrush}" FontSize="12"/>
+              <TextBlock x:Name="OwnUpdates" Text="–" FontSize="30" FontWeight="Bold"/>
+              <TextBlock Text="Soma de todas as versões" Foreground="{DynamicResource SubBrush}" FontSize="11" TextWrapping="Wrap"/>
+            </StackPanel>
+          </Border>
+        </UniformGrid>
+        <Border Grid.Row="2" Style="{StaticResource Card}" Padding="6">
+          <ListView x:Name="OwnList" BorderThickness="0" FontSize="13">
+            <ListView.View>
+              <GridView>
+                <GridViewColumn Header="Versão" Width="100" DisplayMemberBinding="{Binding Versao}"/>
+                <GridViewColumn Header="Publicada em" Width="140" DisplayMemberBinding="{Binding Data}"/>
+                <GridViewColumn Header="Atualizações (.zip)" Width="150" DisplayMemberBinding="{Binding Zip}"/>
+                <GridViewColumn Header="Instalador (.exe)" Width="140" DisplayMemberBinding="{Binding Exe}"/>
+                <GridViewColumn Header="" Width="260">
+                  <GridViewColumn.CellTemplate>
+                    <DataTemplate>
+                      <Border Height="10" CornerRadius="5" Background="{DynamicResource AccBrush}" HorizontalAlignment="Left" Width="{Binding Barra}"/>
+                    </DataTemplate>
+                  </GridViewColumn.CellTemplate>
+                </GridViewColumn>
+              </GridView>
+            </ListView.View>
+          </ListView>
+        </Border>
+        <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,12,0,0">
+          <Button x:Name="OwnRefreshBtn" Style="{StaticResource PrimaryBtn}" Content="🔄  Atualizar números"/>
+          <Button x:Name="OwnHideBtn" Style="{StaticResource SecondaryBtn}" Content="Esconder esta aba" Margin="8,0,0,0"/>
+          <TextBlock x:Name="OwnStatus" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+        </StackPanel>
       </Grid>
 
       <!-- ===================== Painel: Enviar arquivos ===================== -->

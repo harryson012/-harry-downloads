@@ -89,6 +89,7 @@ function Start-QueueJob($it) {
     })
     $script:running[$id] = @{ Item = $it; Sync = $js; V = -1 }
     $it.State = 'running'
+    Save-Queue
     $it.Status = 'Iniciando...'
     $it.Percent = 0
     $out = Get-ItemOut $it
@@ -131,6 +132,7 @@ function Finish-QueueItem($m) {
     if ($m.J -and $script:running.ContainsKey([int]$m.J)) { $r = $script:running[[int]$m.J]; $script:running.Remove([int]$m.J) }
     if (-not $r) { Pump-Queue; return }
     $it = $r.Item
+    $script:queueDirty = $true
     if ($m.ToolsUpd) { $script:Cfg.ToolsUpd = (Get-Date).ToString('o'); try { Save-Config } catch {} }
     $script:batch.N++
     $files = @($m.Files | Where-Object { $_ })

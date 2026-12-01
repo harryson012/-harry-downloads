@@ -9,6 +9,9 @@ $win.Add_ContentRendered({
     try { Load-Tutorials } catch {}
     try { [void](Offer-Update) } catch {}
     try {
+        if (-not $script:hadConfig -and -not $script:Cfg.Wizard -and -not $SelfTest -and -not $Tray) { Show-Wizard }
+    } catch { Write-LogFile "Assistente: $($_.Exception.Message)" }
+    try {
         if ($script:Cfg.LastSeen -ne $AppVersion) {
             $show = $script:hadConfig -and ((-not $script:Cfg.LastSeen) -or ([version]$script:Cfg.LastSeen -lt [version]$AppVersion))
             $prev = $script:Cfg.LastSeen
@@ -35,6 +38,7 @@ $denoLast = [datetime]::MinValue
 try { if ($script:Cfg.DenoUpd) { $denoLast = [datetime]::Parse($script:Cfg.DenoUpd) } } catch {}
 if (-not $SelfTest) { Start-Bg $JobTools @{ Deno = (((Get-Date) - $denoLast).TotalDays -ge 7) } 'tools' }
 Load-Channels
+if (-not $SelfTest) { try { [void](Restore-Queue) } catch {} }
 if ($script:Cfg.TrayClose -or $Tray) { try { Ensure-Tray } catch {} }
 $timer.Start()
 $ui.UrlBox.Focus() | Out-Null
@@ -160,11 +164,54 @@ if ($SelfTest) {
             if ($u -notmatch '^https://github\.com/.+/issues/new\?title=') { throw "endereço errado: $u" }
             if ($env:USERNAME -and $u.Contains([Uri]::EscapeDataString($env:USERNAME))) { throw 'o nome do usuário apareceu no relato' }
         }
+        Self-Step 'perfis de um clique' {
+            $ui.NavDownload.IsChecked = $true
+            $ui.UrlBox.Text = ''
+            Apply-Profile 'carro'
+            if (-not $ui.OptMp3.IsChecked -or $ui.BitrateBox.SelectedIndex -ne 0) { throw 'perfil carro errado' }
+            Apply-Profile 'whats'
+            if (-not $ui.OptVideo.IsChecked -or $ui.QualityBox.SelectedIndex -ne 3) { throw 'perfil WhatsApp errado' }
+            Apply-Profile 'melhor'
+        }
+        Self-Step 'fila salva' {
+            $env:HARRY_QUEUETEST = '1'
+            $it = New-QItem 'https://vimeo.com/76979871' 'mp3' '' '192' $false $false $null $null $null 'fila teste'
+            $script:queue.Add($it)
+            Save-Queue
+            if (-not (Test-Path -LiteralPath $QueuePath)) { throw 'fila.json não foi criado' }
+            [void]$script:queue.Remove($it)
+            $n = Restore-Queue
+            if ($n -ne 1) { throw "retomou $n itens" }
+            $volta = @($script:queue | Where-Object { $_.Url -eq 'https://vimeo.com/76979871' })
+            foreach ($v in $volta) { [void]$script:queue.Remove($v) }
+            Save-Queue
+            if (Test-Path -LiteralPath $QueuePath) { throw 'fila.json não foi apagado com a fila vazia' }
+            $env:HARRY_QUEUETEST = ''
+        }
+        Self-Step 'assistente' {
+            $st = New-Wizard
+            $st.WzNext.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent)))
+            if ($st.Page -ne 2) { throw 'não foi para o passo 2' }
+            $st.WzColors.Children[1].RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent)))
+            if ($script:Cfg.Accent -ne 'azul') { throw 'a cor não mudou' }
+            $st.WzNext.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent)))
+            if ($st.Page -ne 3) { throw 'não foi para o passo 3' }
+            $st.Win.Close()
+            $script:Cfg.Accent = 'roxo'; Apply-Theme
+        }
+        Self-Step 'painel do dono' {
+            Set-OwnerTab $true
+            Handle-OwnerStats @{ T = 'own'; Ok = $true; Lista = @(@{ Versao = 'v1.0.0'; Data = '2026-12-01T10:00:00Z'; Zip = 7; Exe = 3 }, @{ Versao = 'v0.9.0'; Data = '2026-11-30T10:00:00Z'; Zip = 5; Exe = 2 }) }
+            if ($ui.OwnDevices.Text -ne '7' -or $ui.OwnInstalls.Text -ne '5' -or $ui.OwnUpdates.Text -ne '12') { throw "números errados: $($ui.OwnDevices.Text)/$($ui.OwnInstalls.Text)/$($ui.OwnUpdates.Text)" }
+            Set-OwnerTab $false
+        }
         Self-Step 'tempo de abertura' { $script:selfLog.Add("INFO  janela aberta em $($script:openMs) ms") }
         Self-Step 'fotos da tela' {
             $dir = Join-Path $env:TEMP 'harry-capturas'
             New-Item -ItemType Directory -Force -Path $dir | Out-Null
-            $paineis = @(@('NavDownload', '1-baixar'), @('NavMovies', '2-filmes'), @('NavChannels', '3-canais'), @('NavSend', '4-enviar'), @('NavWatch', '5-onde-assistir'), @('NavHistory', '6-historico'), @('NavTutorials', '7-tutoriais'), @('NavSettings', '8-configuracoes'))
+            $paineis = @(@('NavDownload', '1-baixar'), @('NavMovies', '2-filmes'), @('NavChannels', '3-canais'), @('NavSend', '4-enviar'), @('NavWatch', '5-onde-assistir'), @('NavHistory', '6-historico'), @('NavTutorials', '7-tutoriais'), @('NavSettings', '8-configuracoes'), @('NavOwner', '9-painel-do-dono'))
+            $ui.NavOwner.Visibility = 'Visible'
+            Handle-OwnerStats @{ T = 'own'; Ok = $true; Lista = @(@{ Versao = 'v1.10.0'; Data = '2026-12-01T10:00:00Z'; Zip = 14; Exe = 6 }, @{ Versao = 'v1.9.0'; Data = '2026-12-01T09:00:00Z'; Zip = 22; Exe = 9 }, @{ Versao = 'v1.8.5'; Data = '2026-11-30T10:00:00Z'; Zip = 19; Exe = 4 }) }
             foreach ($tema in @('light', 'dark')) {
                 $script:Cfg.Theme = $tema; Apply-Theme
                 foreach ($pn in $paineis) {
@@ -185,7 +232,7 @@ if ($SelfTest) {
                     $fs = [IO.File]::Create((Join-Path $dir "$($pn[1])-$tema.png")); $enc.Save($fs); $fs.Dispose()
                 }
             }
-            $script:Cfg.Theme = 'auto'; Apply-Theme; $ui.NavDownload.IsChecked = $true
+            $script:Cfg.Theme = 'auto'; Apply-Theme; $ui.NavDownload.IsChecked = $true; $ui.NavOwner.Visibility = 'Collapsed'
             $script:selfLog.Add("INFO  fotos da tela: $((Get-ChildItem $dir -Filter *.png).Count)")
         }
         Self-Step 'novidades (montagem)' { if (@($Novidades.Keys)[0] -ne $AppVersion) { throw "a primeira versão em Novidades não é $AppVersion" } }
@@ -207,6 +254,7 @@ if ($SelfTest) {
                 $left = @($script:queue | Where-Object { $_.State -in @('pending', 'running') }).Count
                 if ($left -gt 0 -and ((Get-Date) - $script:netStart).TotalMinutes -lt 8) { return }
                 # depois dos downloads: envia o MP3 baixado pelos dois serviços de envio
+                if (-not $script:ownTried) { $script:ownTried = $true; Start-OwnerStats }
                 if (-not $script:netX) { $script:netX = @(@('gofile', '', ''), @('gofile', '', 'deno-nome'), @('gofile', '', 'bloq'), @('gofile', '', 'bloq2')); $script:netXi = 0 }
                 if ($script:sending -and ((Get-Date) - $script:netStart).TotalMinutes -lt 12) { return }
                 if ($script:netXi -gt 0) { $script:selfLog.Add("ENVIO $($script:netX[$script:netXi - 1][0]) $($script:netX[$script:netXi - 1][2]): $($ui.SendStatus.Text) | link: $(if ($ui.SendResult.Visibility -eq 'Visible') { $ui.SendLink.Text } else { '-' })") }
@@ -224,6 +272,7 @@ if ($SelfTest) {
                     }
                 }
                 $script:netTimer.Stop()
+                $script:selfLog.Add("PAINEL DO DONO: dispositivos=$($ui.OwnDevices.Text) instalador=$($ui.OwnInstalls.Text) atualizacoes=$($ui.OwnUpdates.Text) | $($ui.OwnStatus.Text)")
                 foreach ($q in $script:queue) { $script:selfLog.Add("DOWNLOAD $($q.State) | $($q.Kind) | $($q.Title) | $($q.Status)") }
                 if (Test-Path -LiteralPath $script:Out) { Get-ChildItem -LiteralPath $script:Out -Recurse -File | ForEach-Object { $script:selfLog.Add("ARQUIVO $($_.FullName.Substring($script:Out.Length)) ($($_.Length) bytes)") } }
                 $script:selfLog.Add('--- detalhes ---')

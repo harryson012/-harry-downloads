@@ -70,7 +70,7 @@ $ui.OptM4a.Add_Checked({ Update-FormatUi })
 
 function Show-Panel([string]$name) {
     if ($name -ne 'PanelTutorials' -and $script:playing) { $ui.Player.Pause(); $script:playing = $false; $ui.TutPlayBtn.Content = '▶  Continuar' }
-    foreach ($pn in @('PanelDownload', 'PanelSend', 'PanelChannels', 'PanelHistory', 'PanelMovies', 'PanelWatch', 'PanelTutorials', 'PanelSettings')) {
+    foreach ($pn in @('PanelDownload', 'PanelSend', 'PanelChannels', 'PanelHistory', 'PanelMovies', 'PanelWatch', 'PanelTutorials', 'PanelSettings', 'PanelOwner')) {
         $ui[$pn].Visibility = if ($pn -eq $name) { 'Visible' } else { 'Collapsed' }
     }
 }
@@ -81,6 +81,7 @@ $ui.NavSettings.Add_Checked({ Show-Panel 'PanelSettings' })
 $ui.NavHistory.Add_Checked({ Show-Panel 'PanelHistory' })
 $ui.NavChannels.Add_Checked({ Show-Panel 'PanelChannels' })
 $ui.NavSend.Add_Checked({ Show-Panel 'PanelSend' })
+$ui.NavOwner.Add_Checked({ Show-Panel 'PanelOwner'; if (-not $script:ownLoaded) { Start-OwnerStats } })
 $ui.NavTutorials.Add_Checked({ Show-Panel 'PanelTutorials' })
 
 $script:playing = $false
@@ -515,6 +516,7 @@ $win.Add_Closing({
     try { $ghTimer.Stop() } catch {}
     try { $toolsTimer.Stop() } catch {}
     try { $trayTimer.Stop(); $chanTimer.Stop() } catch {}
+    try { Save-Queue } catch {}
 })
 $win.Add_Closed({ try { [System.Windows.Threading.Dispatcher]::CurrentDispatcher.BeginInvokeShutdown('Background') } catch {} })
 

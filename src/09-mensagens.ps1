@@ -18,6 +18,7 @@ function Handle-Msg($m) {
         }
         'chan' { Handle-Chan $m }
         'xprog' { Handle-XProg $m }
+        'own' { Handle-OwnerStats $m }
         'canva' { Handle-Canva $m }
         'thumb' { $x = $ui.SendList.SelectedItem; if ($m.File -and $x -and $x.Path -eq $m.Src) { Set-SendThumbImage $m.File } elseif ($x -and $x.Path -eq $m.Src) { $ui.SendThumbText.Text = 'Sem prévia' } }
         'xdone' { Handle-XDone $m }

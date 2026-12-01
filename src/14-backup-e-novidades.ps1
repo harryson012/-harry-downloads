@@ -5,7 +5,7 @@ function Save-Backup([string]$file) {
     if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force }
     $zip = [System.IO.Compression.ZipFile]::Open($file, 'Create')
     try {
-        foreach ($n in @('config.json', 'historico.json', 'canais.json', 'enviados.json')) {
+        foreach ($n in @('config.json', 'historico.json', 'canais.json', 'enviados.json', 'fila.json')) {
             $f = Join-Path $AppDir $n
             if (Test-Path -LiteralPath $f) { [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f, $n) }
         }
@@ -17,7 +17,7 @@ function Save-Backup([string]$file) {
 function Restore-Backup([string]$file) {
     $zip = [System.IO.Compression.ZipFile]::OpenRead($file)
     try {
-        $ents = @($zip.Entries | Where-Object { $_.FullName -in @('config.json', 'historico.json', 'canais.json', 'enviados.json') -or $_.FullName -match '^canais/[\w-]+\.txt$' })
+        $ents = @($zip.Entries | Where-Object { $_.FullName -in @('config.json', 'historico.json', 'canais.json', 'enviados.json', 'fila.json') -or $_.FullName -match '^canais/[\w-]+\.txt$' })
         if (-not ($ents | Where-Object { $_.FullName -in @('config.json', 'historico.json') })) { throw 'Esse arquivo não é um backup do Harry Downloads.' }
         New-Item -ItemType Directory -Force -Path $ChanDir | Out-Null
         foreach ($e in $ents) {
