@@ -11,9 +11,14 @@ param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest)
 $script:t0 = [Diagnostics.Stopwatch]::StartNew()
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.10.0'
+$AppVersion = '1.11.0'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.11.0' = @(
+        'Visual novo: ícones nítidos no menu e nos formatos, no lugar dos emojis.',
+        'O menu mostra a aba aberta com uma barrinha na cor escolhida, e o logo ganhou um selo.',
+        'O aviso das ferramentas fica num cartão no pé do menu, e os botões respondem ao clique.'
+    )
     '1.10.0' = @(
         'Listas com a linha selecionada no visual do programa, também no modo escuro.',
         'Perfis de um clique na aba Baixar: Música para o carro, Podcast leve, Vídeo para WhatsApp e Melhor qualidade.',
@@ -1780,7 +1785,8 @@ try {
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.85"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.88"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.72"/></Trigger>
               <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.4"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -1800,14 +1806,26 @@ try {
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="RadioButton">
-            <Border x:Name="b" Background="Transparent" CornerRadius="10" Padding="14,11">
-              <ContentPresenter/>
-            </Border>
+            <Grid>
+              <Border x:Name="b" Background="Transparent" CornerRadius="10" Padding="14,10">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock x:Name="ico" Text="{TemplateBinding Tag}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Width="20" Margin="0,0,12,0" VerticalAlignment="Center" TextAlignment="Center" Foreground="#8E88AD"/>
+                  <ContentPresenter VerticalAlignment="Center"/>
+                </StackPanel>
+              </Border>
+              <Border x:Name="bar" Width="4" Height="20" CornerRadius="2" HorizontalAlignment="Left" Margin="-12,0,0,0" Background="{DynamicResource AccBrush}" Visibility="Hidden"/>
+            </Grid>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#2A2346"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="b" Property="Background" Value="#241F3A"/>
+                <Setter TargetName="ico" Property="Foreground" Value="#C9C4E3"/>
+              </Trigger>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="b" Property="Background" Value="{DynamicResource AccBrush}"/>
+                <Setter TargetName="b" Property="Background" Value="#2E2750"/>
+                <Setter TargetName="bar" Property="Visibility" Value="Visible"/>
+                <Setter TargetName="ico" Property="Foreground" Value="{DynamicResource AccTextBrush}"/>
                 <Setter Property="Foreground" Value="White"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -1856,7 +1874,7 @@ try {
     </Style>
     <Style x:Key="Card" TargetType="Border">
       <Setter Property="Background" Value="{DynamicResource CardBrush}"/>
-      <Setter Property="CornerRadius" Value="14"/>
+      <Setter Property="CornerRadius" Value="16"/>
       <Setter Property="Padding" Value="20"/>
       <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
       <Setter Property="BorderThickness" Value="1"/>
@@ -1884,23 +1902,34 @@ try {
     <!-- Menu lateral -->
     <Border Background="#1B1730">
       <DockPanel>
-        <StackPanel DockPanel.Dock="Top" Margin="26,28,20,26">
-          <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left">
-            <TextBlock FontSize="24" FontWeight="Bold" Foreground="White" TextWrapping="NoWrap"><Run Text="Harry"/><Run Text="&#160;Downloads" Foreground="{DynamicResource AccTextBrush}"/></TextBlock>
-          </Viewbox>
-          <TextBlock Text="Vídeos, músicas e filmes livres" Foreground="#8E88AD" FontSize="12" Margin="0,4,0,0"/>
-        </StackPanel>
-        <TextBlock x:Name="ToolsStatus" DockPanel.Dock="Bottom" Margin="26,0,20,22" Foreground="#8E88AD" FontSize="12" TextWrapping="Wrap" Text="● Preparando ferramentas..."/>
+        <Grid DockPanel.Dock="Top" Margin="22,26,18,24">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition/>
+          </Grid.ColumnDefinitions>
+          <Border Width="38" Height="38" CornerRadius="11" Background="{DynamicResource AccBrush}" VerticalAlignment="Center">
+            <TextBlock Text="&#xE896;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="19" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
+            <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left">
+              <TextBlock FontSize="19" FontWeight="Bold" Foreground="White" TextWrapping="NoWrap"><Run Text="Harry"/><Run Text="&#160;Downloads" Foreground="{DynamicResource AccTextBrush}"/></TextBlock>
+            </Viewbox>
+            <TextBlock Text="Vídeos, músicas e filmes livres" Foreground="#8E88AD" FontSize="11" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+          </StackPanel>
+        </Grid>
+        <Border DockPanel.Dock="Bottom" Margin="16,0,16,18" Padding="12,9" CornerRadius="10" Background="#241F3A">
+          <TextBlock x:Name="ToolsStatus" Foreground="#A9A4C0" FontSize="12" TextWrapping="Wrap" Text="● Preparando ferramentas..."/>
+        </Border>
         <StackPanel>
-          <RadioButton x:Name="NavDownload" Style="{StaticResource NavBtn}" IsChecked="True" Content="⬇   Baixar vídeos e músicas"/>
-          <RadioButton x:Name="NavMovies" Style="{StaticResource NavBtn}" Content="🎬   Filmes e séries livres"/>
-          <RadioButton x:Name="NavChannels" Style="{StaticResource NavBtn}" Content="📡   Canais seguidos"/>
-          <RadioButton x:Name="NavSend" Style="{StaticResource NavBtn}" Content="📤   Enviar arquivos"/>
-          <RadioButton x:Name="NavWatch" Style="{StaticResource NavBtn}" Content="📺   Onde assistir"/>
-          <RadioButton x:Name="NavHistory" Style="{StaticResource NavBtn}" Content="🕘   Histórico"/>
-          <RadioButton x:Name="NavTutorials" Style="{StaticResource NavBtn}" Content="▶   Tutoriais"/>
-          <RadioButton x:Name="NavSettings" Style="{StaticResource NavBtn}" Content="⚙   Configurações"/>
-          <RadioButton x:Name="NavOwner" Style="{StaticResource NavBtn}" Content="📊   Painel do dono" Visibility="Collapsed"/>
+          <RadioButton x:Name="NavDownload" Style="{StaticResource NavBtn}" IsChecked="True" Tag="&#xE896;" Content="Baixar vídeos e músicas"/>
+          <RadioButton x:Name="NavMovies" Style="{StaticResource NavBtn}" Tag="&#xE8B2;" Content="Filmes e séries livres"/>
+          <RadioButton x:Name="NavChannels" Style="{StaticResource NavBtn}" Tag="&#xE93E;" Content="Canais seguidos"/>
+          <RadioButton x:Name="NavSend" Style="{StaticResource NavBtn}" Tag="&#xE898;" Content="Enviar arquivos"/>
+          <RadioButton x:Name="NavWatch" Style="{StaticResource NavBtn}" Tag="&#xE7F4;" Content="Onde assistir"/>
+          <RadioButton x:Name="NavHistory" Style="{StaticResource NavBtn}" Tag="&#xE81C;" Content="Histórico"/>
+          <RadioButton x:Name="NavTutorials" Style="{StaticResource NavBtn}" Tag="&#xE768;" Content="Tutoriais"/>
+          <RadioButton x:Name="NavSettings" Style="{StaticResource NavBtn}" Tag="&#xE713;" Content="Configurações"/>
+          <RadioButton x:Name="NavOwner" Style="{StaticResource NavBtn}" Tag="&#xE9D2;" Content="Painel do dono" Visibility="Collapsed"/>
         </StackPanel>
       </DockPanel>
     </Border>
@@ -1955,22 +1984,28 @@ try {
               <UniformGrid Columns="3">
                 <RadioButton x:Name="OptVideo" Style="{StaticResource CardOption}" IsChecked="True" Margin="0,0,8,0">
                   <StackPanel>
-                    <TextBlock Text="🎬" FontSize="22"/>
-                    <TextBlock Text="Vídeo" FontWeight="SemiBold" Margin="0,4,0,0"/>
+                    <Border Width="40" Height="40" CornerRadius="10" HorizontalAlignment="Left" Background="{DynamicResource SecBgBrush}">
+                      <TextBlock Text="&#xE714;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="20" Foreground="{DynamicResource SecFgBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock Text="Vídeo" FontWeight="SemiBold" Margin="0,10,0,0"/>
                     <TextBlock Text="MP4 com som" Foreground="{DynamicResource SubBrush}" FontSize="12"/>
                   </StackPanel>
                 </RadioButton>
                 <RadioButton x:Name="OptMp3" Style="{StaticResource CardOption}" Margin="4,0,4,0">
                   <StackPanel>
-                    <TextBlock Text="🎵" FontSize="22"/>
-                    <TextBlock Text="Só o áudio (MP3)" FontWeight="SemiBold" Margin="0,4,0,0"/>
+                    <Border Width="40" Height="40" CornerRadius="10" HorizontalAlignment="Left" Background="{DynamicResource SecBgBrush}">
+                      <TextBlock Text="&#xEC4F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="20" Foreground="{DynamicResource SecFgBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock Text="Só o áudio (MP3)" FontWeight="SemiBold" Margin="0,10,0,0"/>
                     <TextBlock Text="Toca em qualquer aparelho" Foreground="{DynamicResource SubBrush}" FontSize="12"/>
                   </StackPanel>
                 </RadioButton>
                 <RadioButton x:Name="OptM4a" Style="{StaticResource CardOption}" Margin="8,0,0,0">
                   <StackPanel>
-                    <TextBlock Text="🎧" FontSize="22"/>
-                    <TextBlock Text="Só o áudio (M4A)" FontWeight="SemiBold" Margin="0,4,0,0"/>
+                    <Border Width="40" Height="40" CornerRadius="10" HorizontalAlignment="Left" Background="{DynamicResource SecBgBrush}">
+                      <TextBlock Text="&#xE7F6;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="20" Foreground="{DynamicResource SecFgBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock Text="Só o áudio (M4A)" FontWeight="SemiBold" Margin="0,10,0,0"/>
                     <TextBlock Text="Mais rápido, sem conversão" Foreground="{DynamicResource SubBrush}" FontSize="12"/>
                   </StackPanel>
                 </RadioButton>
