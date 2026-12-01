@@ -1000,13 +1000,22 @@ try {
     $tam = (Get-Item -LiteralPath $arquivo).Length
     if ($Service -eq 'litterbox' -and $tam -gt 1GB) { throw 'Para links de 1 hora a 3 dias, o limite é 1 GB. Escolha a opção "Sem prazo fixo", que não tem limite de tamanho.' }
     $label = "Enviando $([IO.Path]::GetFileName($arquivo))..."
-    $link = $null; $servico = ''
+    $link = $null; $servico = ''; $aviso = ''
     if ($Service -eq 'litterbox') {
-        $txt = Send-Multipart 'https://litterbox.catbox.moe/resources/internals/api.php' ([ordered]@{ reqtype = 'fileupload'; time = $Time }) 'fileToUpload' $arquivo $label
-        $txt = "$txt".Trim()
-        if ($txt -notmatch '^https?://\S+$') { throw "O serviço de envio recusou o arquivo: $txt" }
-        $link = $txt; $servico = 'Litterbox'
-    } else {
+        try {
+            $txt = Send-Multipart 'https://litterbox.catbox.moe/resources/internals/api.php' ([ordered]@{ reqtype = 'fileupload'; time = $Time }) 'fileToUpload' $arquivo $label
+            $txt = "$txt".Trim()
+            if ($txt -notmatch '^https?://\S+$') { throw "O serviço de envio recusou o arquivo: $txt" }
+            $link = $txt; $servico = 'Litterbox'
+        } catch {
+            if ($sync.Cancel) { throw }
+            # O serviço de links com prazo não respondeu: envia pelo Gofile (sem prazo fixo)
+            $aviso = 'O serviço de links com prazo não respondeu agora, então o arquivo foi enviado sem prazo fixo.'
+            $Time = ''
+            Send @{ T = 'xprog'; V = 0; S = 'O serviço de links com prazo não respondeu. Enviando sem prazo fixo...' }
+        }
+    }
+    if (-not $link) {
         $txt = Send-Multipart 'https://upload.gofile.io/uploadfile' @{} 'file' $arquivo $label
         $j = $txt | ConvertFrom-Json
         if ("$($j.status)" -ne 'ok') { throw "O serviço de envio respondeu: $($j.status)" }
@@ -1015,7 +1024,7 @@ try {
         if (-not $link) { throw 'O serviço de envio não devolveu o link.' }
         $servico = 'Gofile'
     }
-    Send @{ T = 'xdone'; Ok = $true; Link = $link; Name = [IO.Path]::GetFileName($arquivo); Size = $tam; Service = $servico; Time = $Time }
+    Send @{ T = 'xdone'; Ok = $true; Link = $link; Name = [IO.Path]::GetFileName($arquivo); Size = $tam; Service = $servico; Time = $Time; Aviso = $aviso }
 } catch {
     $m = $_.Exception.Message
     if ($_.Exception.InnerException) { $m = $_.Exception.InnerException.Message }
@@ -4334,6 +4343,7 @@ function Handle-XDone($m) {
     $script:lastSent = $item
     $ui.SendLink.Text = $item.Link
     $ui.SendLinkInfo.Text = if ($exp -eq 'Sem prazo fixo') { "$($item.Nome) ($($item.Tamanho)). O link fica no ar enquanto as pessoas continuarem baixando; sai do ar se ficar muito tempo sem downloads." } else { "$($item.Nome) ($($item.Tamanho)). O link funciona até $exp." }
+    if ($m.Aviso) { $ui.SendLinkInfo.Text += "`n⚠  $($m.Aviso)" }
     $ui.SendResult.Visibility = 'Visible'
     $ui.SendStatus.Text = '✅  Enviado!'
     try { [Windows.Clipboard]::SetText($item.Link); $ui.SendStatus.Text = '✅  Enviado! O link já foi copiado: é só colar (Ctrl+V) onde quiser.' } catch {}
