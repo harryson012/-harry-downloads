@@ -1,0 +1,29 @@
+{
+ "segments": [
+  {
+   "t": 0.3,
+   "text": "Tutorial doze: Livros grátis.",
+   "max": 3.27
+  },
+  {
+   "t": 3.72,
+   "text": "Para baixar livros grátis, abra Livros grátis, no menu da esquerda. São livros em domínio público ou liberados para baixar, do Project Gutenberg e do Internet Archive.",
+   "max": 14.06
+  },
+  {
+   "t": 17.93,
+   "text": "Digite o nome do livro ou do autor, por exemplo Dom Casmurro, e clique em Buscar. Você pode procurar só livros em português, ou em todos os idiomas.",
+   "max": 12.54
+  },
+  {
+   "t": 30.62,
+   "text": "Clique no livro. Do lado aparecem a capa e os formatos disponíveis: EPUB, que abre no celular e nos leitores digitais, PDF ou só o texto.",
+   "max": 11.66
+  },
+  {
+   "t": 42.43,
+   "text": "Clique em Baixar EPUB. O livro vai para a pasta Livros, dentro da sua pasta de downloads, e também aparece no Histórico. Para o Kindle, mande o EPUB pelo Enviar para Kindle da Amazon.",
+   "max": 17.02
+  }
+ ]
+}

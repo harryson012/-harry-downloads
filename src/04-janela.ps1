@@ -1487,7 +1487,7 @@ try {
           <Border Grid.Column="1" Style="{StaticResource Card}" Margin="14,0,0,0">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
               <StackPanel>
-                <Border Width="120" Height="170" CornerRadius="6" Background="{DynamicResource SecBgBrush}" HorizontalAlignment="Left" ClipToBounds="True">
+                <Border Width="92" Height="130" CornerRadius="6" Background="{DynamicResource SecBgBrush}" HorizontalAlignment="Left" ClipToBounds="True">
                   <Grid>
                     <TextBlock Text="&#xE8F1;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="36" Foreground="{DynamicResource SecFgBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     <Image x:Name="BookCover" Stretch="UniformToFill"/>
@@ -1496,11 +1496,11 @@ try {
                 <TextBlock x:Name="BookTitle" Text="Escolha um livro" FontSize="17" FontWeight="Bold" TextWrapping="Wrap" Margin="0,12,0,0"/>
                 <TextBlock x:Name="BookAuthor" FontSize="14" TextWrapping="Wrap" Margin="0,4,0,0"/>
                 <TextBlock x:Name="BookMeta" Style="{StaticResource Sub}" FontSize="12" Margin="0,6,0,0"/>
-                <Button x:Name="BookEpubBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE896;" Content="Baixar EPUB (celular e leitores)" Margin="0,14,0,0" Visibility="Collapsed"/>
+                <Button x:Name="BookEpubBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE896;" Content="Baixar EPUB" Margin="0,14,0,0" Visibility="Collapsed"/>
                 <Button x:Name="BookPdfBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE896;" Content="Baixar PDF" Margin="0,8,0,0" Visibility="Collapsed"/>
                 <Button x:Name="BookTxtBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE896;" Content="Baixar só o texto (.txt)" Margin="0,8,0,0" Visibility="Collapsed"/>
                 <Button x:Name="BookSiteBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE774;" Content="Ver no site" Margin="0,8,0,0" Visibility="Collapsed"/>
-                <TextBlock x:Name="BookKindleTip" Style="{StaticResource Sub}" FontSize="11" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed" Text="Kindle: mande o EPUB pelo &quot;Enviar para Kindle&quot; da Amazon."/>
+                <TextBlock x:Name="BookKindleTip" Style="{StaticResource Sub}" FontSize="11" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed" Text="EPUB abre no celular (Google Play Livros, Apple Books) e em leitores digitais. Para o Kindle, mande o EPUB pelo &quot;Enviar para Kindle&quot; da Amazon."/>
                 <TextBlock x:Name="BookStatus" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,12,0,0"/>
                 <Button x:Name="BookOpenBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE838;" Content="Mostrar na pasta" Margin="0,8,0,0" Visibility="Collapsed"/>
               </StackPanel>

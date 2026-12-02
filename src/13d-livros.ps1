@@ -27,11 +27,16 @@ function Start-BookSearch {
     $ui.BookSearchBtn.IsEnabled = $false
     Start-Bg $JobBooks @{ Q = $q; Pt = ($ui.BookLang.SelectedIndex -eq 0); Seq = $script:bookSeq } 'books'
 }
+function Get-LangName([string]$l) {
+    $map = @{ pt = 'português'; por = 'português'; en = 'inglês'; eng = 'inglês'; es = 'espanhol'; spa = 'espanhol'; fr = 'francês'; fre = 'francês'; fra = 'francês'; it = 'italiano'; ita = 'italiano'; de = 'alemão'; ger = 'alemão'; deu = 'alemão'; la = 'latim'; lat = 'latim' }
+    return ((@($l -split ',\s*' | Where-Object { $_ } | ForEach-Object { if ($map[$_]) { $map[$_] } else { $_ } }) | Select-Object -Unique) -join ', ')
+}
 function Handle-Books($m) {
     if ($m.Seq -ne $script:bookSeq) { return }
     $ui.BookSearchBtn.IsEnabled = $true
     if (-not $m.Ok) { $ui.BookInfo.Text = "⚠  Não consegui buscar: $($m.Msg)"; return }
     foreach ($b in @($m.Items)) {
+        $b.Lang = Get-LangName $b.Lang
         $sub = (@($b.Author, $b.Year, $b.Lang, $b.Src) | Where-Object { $_ }) -join '   •   '
         $script:bookItems.Add([pscustomobject]@{ B = $b; Title = $b.Title; Sub = $sub; Cover = $(if ($b.Cover) { $b.Cover } else { $null }) })
     }

@@ -3753,7 +3753,7 @@ try {
           <Border Grid.Column="1" Style="{StaticResource Card}" Margin="14,0,0,0">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
               <StackPanel>
-                <Border Width="120" Height="170" CornerRadius="6" Background="{DynamicResource SecBgBrush}" HorizontalAlignment="Left" ClipToBounds="True">
+                <Border Width="92" Height="130" CornerRadius="6" Background="{DynamicResource SecBgBrush}" HorizontalAlignment="Left" ClipToBounds="True">
                   <Grid>
                     <TextBlock Text="&#xE8F1;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="36" Foreground="{DynamicResource SecFgBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     <Image x:Name="BookCover" Stretch="UniformToFill"/>
@@ -3762,11 +3762,11 @@ try {
                 <TextBlock x:Name="BookTitle" Text="Escolha um livro" FontSize="17" FontWeight="Bold" TextWrapping="Wrap" Margin="0,12,0,0"/>
                 <TextBlock x:Name="BookAuthor" FontSize="14" TextWrapping="Wrap" Margin="0,4,0,0"/>
                 <TextBlock x:Name="BookMeta" Style="{StaticResource Sub}" FontSize="12" Margin="0,6,0,0"/>
-                <Button x:Name="BookEpubBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE896;" Content="Baixar EPUB (celular e leitores)" Margin="0,14,0,0" Visibility="Collapsed"/>
+                <Button x:Name="BookEpubBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE896;" Content="Baixar EPUB" Margin="0,14,0,0" Visibility="Collapsed"/>
                 <Button x:Name="BookPdfBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE896;" Content="Baixar PDF" Margin="0,8,0,0" Visibility="Collapsed"/>
                 <Button x:Name="BookTxtBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE896;" Content="Baixar só o texto (.txt)" Margin="0,8,0,0" Visibility="Collapsed"/>
                 <Button x:Name="BookSiteBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE774;" Content="Ver no site" Margin="0,8,0,0" Visibility="Collapsed"/>
-                <TextBlock x:Name="BookKindleTip" Style="{StaticResource Sub}" FontSize="11" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed" Text="Kindle: mande o EPUB pelo &quot;Enviar para Kindle&quot; da Amazon."/>
+                <TextBlock x:Name="BookKindleTip" Style="{StaticResource Sub}" FontSize="11" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed" Text="EPUB abre no celular (Google Play Livros, Apple Books) e em leitores digitais. Para o Kindle, mande o EPUB pelo &quot;Enviar para Kindle&quot; da Amazon."/>
                 <TextBlock x:Name="BookStatus" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,12,0,0"/>
                 <Button x:Name="BookOpenBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE838;" Content="Mostrar na pasta" Margin="0,8,0,0" Visibility="Collapsed"/>
               </StackPanel>
@@ -4295,7 +4295,8 @@ $TutMeta = @(
     @{ File = '08-canais-seguidos.mp4'; Title = '8. Canais seguidos'; Desc = 'Siga canais e playlists e receba os vídeos novos sozinho.'; Dur = '1:03' },
     @{ File = '09-enviar-arquivos.mp4'; Title = '9. Enviar arquivos'; Desc = 'Mande arquivos grandes para qualquer pessoa por um link.'; Dur = '1:22' },
     @{ File = '10-ferramentas-de-pdf.mp4'; Title = '10. Ferramentas de PDF'; Desc = 'Juntar, separar, numerar e editar PDFs, PDF em imagens, JPG, PNG e Word em PDF, e senha.'; Dur = '1:51' },
-    @{ File = '11-converter-agendar-e-atalhos.mp4'; Title = '11. Converter, agendar e atalhos'; Desc = 'Converter e diminuir vídeos, fila agendada, busca Ctrl+K e botão direito do mouse.'; Dur = '2:05' }
+    @{ File = '11-converter-agendar-e-atalhos.mp4'; Title = '11. Converter, agendar e atalhos'; Desc = 'Converter e diminuir vídeos, fila agendada, busca Ctrl+K e botão direito do mouse.'; Dur = '2:05' },
+    @{ File = '12-livros-gratis.mp4'; Title = '12. Livros grátis'; Desc = 'Buscar e baixar livros em domínio público, em EPUB, PDF ou texto.'; Dur = '0:59' }
 )
 function Get-TutDir {
     foreach ($d in @((Join-Path $AppDir 'tutoriais'), (Join-Path $PSScriptRoot 'tutoriais'))) {
@@ -7202,11 +7203,16 @@ function Start-BookSearch {
     $ui.BookSearchBtn.IsEnabled = $false
     Start-Bg $JobBooks @{ Q = $q; Pt = ($ui.BookLang.SelectedIndex -eq 0); Seq = $script:bookSeq } 'books'
 }
+function Get-LangName([string]$l) {
+    $map = @{ pt = 'português'; por = 'português'; en = 'inglês'; eng = 'inglês'; es = 'espanhol'; spa = 'espanhol'; fr = 'francês'; fre = 'francês'; fra = 'francês'; it = 'italiano'; ita = 'italiano'; de = 'alemão'; ger = 'alemão'; deu = 'alemão'; la = 'latim'; lat = 'latim' }
+    return ((@($l -split ',\s*' | Where-Object { $_ } | ForEach-Object { if ($map[$_]) { $map[$_] } else { $_ } }) | Select-Object -Unique) -join ', ')
+}
 function Handle-Books($m) {
     if ($m.Seq -ne $script:bookSeq) { return }
     $ui.BookSearchBtn.IsEnabled = $true
     if (-not $m.Ok) { $ui.BookInfo.Text = "⚠  Não consegui buscar: $($m.Msg)"; return }
     foreach ($b in @($m.Items)) {
+        $b.Lang = Get-LangName $b.Lang
         $sub = (@($b.Author, $b.Year, $b.Lang, $b.Src) | Where-Object { $_ }) -join '   •   '
         $script:bookItems.Add([pscustomobject]@{ B = $b; Title = $b.Title; Sub = $sub; Cover = $(if ($b.Cover) { $b.Cover } else { $null }) })
     }
