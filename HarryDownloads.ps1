@@ -8028,8 +8028,12 @@ if ($SelfTest) {
                     $script:selfLog.Add("INFO  livros: Internet Archive: PDF=$([bool]$f.Pdf) EPUB=$([bool]$f.Epub) TXT=$([bool]$f.Txt)")
                     if ($f.Txt) {
                         $dt = Join-Path $d 'livro.txt'
-                        Save-Book $f.Txt $dt
-                        $script:selfLog.Add("INFO  livros: baixou do Internet Archive o texto ($([math]::Round((Get-Item $dt).Length / 1KB)) KB)")
+                        try {
+                            Save-Book $f.Txt $dt
+                            $script:selfLog.Add("INFO  livros: baixou do Internet Archive o texto ($([math]::Round((Get-Item $dt).Length / 1KB)) KB)")
+                        } catch {
+                            if ("$_" -match '\((403|429|503)\)') { $script:selfLog.Add("INFO  livros: o Internet Archive recusou agora ($_)") } else { throw }
+                        }
                     }
                 }
             }
