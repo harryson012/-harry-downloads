@@ -8013,7 +8013,7 @@ if ($SelfTest) {
                     try { Save-Book $g[0].Epub $dest }
                     catch {
                         # O Project Gutenberg costuma recusar computadores de servidores (como o do teste); em casa funciona
-                        if ("$_" -match '\((403|429|503)\)') { $recusou = $true; $script:selfLog.Add("INFO  livros: o Gutenberg recusou o computador de teste ($_)") } else { throw }
+                        if ("$($_.Exception.Message)" -match '\((403|429|503)\)') { $recusou = $true; $script:selfLog.Add("INFO  livros: o Gutenberg recusou o computador de teste ($($_.Exception.Message))") } else { throw }
                     }
                     if (-not $recusou) {
                         $bytes = [IO.File]::ReadAllBytes($dest)
@@ -8032,7 +8032,7 @@ if ($SelfTest) {
                             Save-Book $f.Txt $dt
                             $script:selfLog.Add("INFO  livros: baixou do Internet Archive o texto ($([math]::Round((Get-Item $dt).Length / 1KB)) KB)")
                         } catch {
-                            if ("$_" -match '\((403|429|503)\)') { $script:selfLog.Add("INFO  livros: o Internet Archive recusou agora ($_)") } else { throw }
+                            if ("$($_.Exception.Message)" -match '\((403|429|503)\)') { $script:selfLog.Add("INFO  livros: o Internet Archive recusou agora ($($_.Exception.Message))") } else { throw }
                         }
                     }
                 }
