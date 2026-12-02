@@ -42,8 +42,8 @@
   },
   {
    "t": 85.67,
-   "text": "Tem mais duas opções. JPG e PNG em PDF converte imagens, como fotos de documentos tiradas com o celular: todas num PDF só, uma por página, ou um PDF separado para cada imagem. E em Senha você coloca ou tira a senha de um PDF.",
-   "max": 20.58
+   "text": "Tem mais opções. JPG e PNG em PDF converte imagens, como fotos de documentos tiradas com o celular: todas num PDF só ou um PDF para cada imagem. Word em PDF converte documentos do Word, usando o Word ou o LibreOffice instalado no computador. E em Senha você coloca ou tira a senha de um PDF.",
+   "max": 25.85
   }
  ]
 }
