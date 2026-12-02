@@ -6814,7 +6814,7 @@ if ($script:Cfg.SchedAt) {
 $CtxGroups = [ordered]@{
     pdf   = @{ Ext = @('.pdf'); Itens = @(@('01', 'pdf-juntar', 'Juntar PDFs'), @('02', 'pdf-editar', 'Editar páginas (girar, apagar, reordenar)'), @('03', 'pdf-separar', 'Separar páginas'), @('04', 'pdf-numerar', "Numerar páginas e marca d'água"), @('05', 'pdf-imagens', 'Transformar em imagens'), @('06', 'pdf-senha', 'Colocar ou tirar senha')) }
     img   = @{ Ext = @('.jpg', '.jpeg', '.png', '.bmp', '.gif', '.tif', '.tiff', '.jfif'); Itens = @(@('01', 'img-pdf', 'Converter em PDF'), @('02', 'pdf-juntar', 'Juntar com PDFs')) }
-    media = @{ Ext = $ConvExt; Itens = @(@('01', 'converter', 'Converter vídeo ou áudio')) }
+    media = @{ Ext = $ConvExt; Itens = @(, @('01', 'converter', 'Converter vídeo ou áudio')) }
 }
 function Set-ContextMenu([bool]$on) {
     $hk = [Microsoft.Win32.Registry]::CurrentUser
