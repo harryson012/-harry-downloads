@@ -7407,6 +7407,7 @@ if ($SelfTest) {
             $qb = New-QItem 'https://www.youtube.com/watch?v=foto2' 'mp3' '' '320' $false $false $null $null $null 'Podcast semanal: episódio 42'
             $qb.Status = 'Agendado para 02:00'; $qb.Percent = 0
             $script:queue.Add($qa); $script:queue.Add($qb); $ui.QueueCard.Visibility = 'Visible'
+            $ui.Progress.IsIndeterminate = $false; $script:busy = $false; $ui.StatusText.Text = 'Pronto.'; Update-StatusBar
             foreach ($tema in @('light', 'dark')) {
                 $script:Cfg.Theme = $tema; Apply-Theme
                 foreach ($pn in $paineis) {
@@ -7427,9 +7428,31 @@ if ($SelfTest) {
                     $fs = [IO.File]::Create((Join-Path $dir "$($pn[1])-$tema.png")); $enc.Save($fs); $fs.Dispose()
                 }
             }
-            # Busca rápida aberta (tema escuro)
+            # Busca rápida aberta e a fila em cartões (tema escuro)
             $script:Cfg.Theme = 'dark'; Apply-Theme
             $ui.NavDownload.IsChecked = $true
+            $fotoExtra = {
+                param([string]$nome)
+                $win.Dispatcher.Invoke([Action]{}, [System.Windows.Threading.DispatcherPriority]::ApplicationIdle)
+                $el = $win.Content
+                $w = [int]$el.ActualWidth; $hh = [int]$el.ActualHeight
+                $rtb = New-Object System.Windows.Media.Imaging.RenderTargetBitmap($w, $hh, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+                $dv = New-Object System.Windows.Media.DrawingVisual
+                $dc = $dv.RenderOpen()
+                $ret = New-Object System.Windows.Rect(0, 0, $w, $hh)
+                $dc.DrawRectangle($win.Background, $null, $ret)
+                $dc.DrawRectangle((New-Object System.Windows.Media.VisualBrush($el)), $null, $ret)
+                $dc.Close()
+                $rtb.Render($dv)
+                $enc = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
+                $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($rtb))
+                $fs = [IO.File]::Create((Join-Path $dir $nome)); $enc.Save($fs); $fs.Dispose()
+            }
+            $ui.SchedChk.IsChecked = $true
+            $ui.PanelDownload.ScrollToVerticalOffset(330)
+            & $fotoExtra '1b-fila-dark.png'
+            $ui.SchedChk.IsChecked = $false
+            $ui.PanelDownload.ScrollToVerticalOffset(0)
             Show-Palette; $ui.PaletteBox.Text = 'pdf'
             $win.Dispatcher.Invoke([Action]{}, [System.Windows.Threading.DispatcherPriority]::ApplicationIdle)
             $el = $win.Content
