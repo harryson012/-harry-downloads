@@ -879,6 +879,74 @@ function New-StampPdf($sizes, [string]$out, $Opt) {
     } finally { $fs.Dispose() }
 }
 
+# ---------- Word em PDF (usa o Microsoft Word ou o LibreOffice instalado) ----------
+function Get-LibreOffice {
+    $cands = @((Join-Path $env:ProgramFiles 'LibreOffice\program\soffice.exe'))
+    if (${env:ProgramFiles(x86)}) { $cands += (Join-Path ${env:ProgramFiles(x86)} 'LibreOffice\program\soffice.exe') }
+    $cands += (Join-Path $env:LOCALAPPDATA 'Programs\LibreOffice\program\soffice.exe')
+    foreach ($k in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\soffice.exe', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\App Paths\soffice.exe')) {
+        try { $v = (Get-ItemProperty -LiteralPath $k -ErrorAction Stop).'(default)'; if ($v) { $cands += $v.Trim('"') } } catch {}
+    }
+    foreach ($c in $cands) { if ($c -and (Test-Path -LiteralPath $c)) { return $c } }
+    return $null
+}
+function Get-WordEngine {
+    if (Test-Path -LiteralPath 'Registry::HKEY_CLASSES_ROOT\Word.Application\CLSID') { return @{ Kind = 'word'; Name = 'Microsoft Word' } }
+    $lo = Get-LibreOffice
+    if ($lo) { return @{ Kind = 'libre'; Name = 'LibreOffice'; Path = $lo } }
+    return $null
+}
+function Convert-DocWord([string]$in, [string]$out) {
+    $w = New-Object -ComObject Word.Application
+    try {
+        $w.Visible = $false
+        $w.DisplayAlerts = 0
+        try { $w.AutomationSecurity = 3 } catch {}
+        # Senha falsa: um documento protegido dá erro em vez de abrir uma janela pedindo a senha
+        $d = $w.Documents.Open($in, $false, $true, $false, 'harry-sem-senha')
+        try { $d.ExportAsFixedFormat($out, 17) } finally { $d.Close(0) }
+    } finally {
+        try { if ($w.Documents.Count -eq 0) { $w.Quit(0) } } catch {}
+        try { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($w) } catch {}
+    }
+    if (-not (Test-Path -LiteralPath $out)) { throw 'o Word não criou o PDF' }
+}
+function Convert-DocLibre([string]$lo, [string]$in, [string]$out) {
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('harry-lo-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $perfil = Join-Path ([IO.Path]::GetTempPath()) 'harry-lo-perfil'
+    New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+    try {
+        # Perfil separado: funciona mesmo se o LibreOffice já estiver aberto
+        $uri = ([Uri]$perfil).AbsoluteUri
+        $a = @("-env:UserInstallation=$uri", '--headless', '--norestore', '--nolockcheck', '--convert-to', 'pdf', '--outdir', $tmp, $in)
+        $psi = New-Object System.Diagnostics.ProcessStartInfo $lo
+        $psi.Arguments = (@($a | ForEach-Object { Quote-Arg $_ }) -join ' ')
+        $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+        $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+        $p = [System.Diagnostics.Process]::Start($psi)
+        $errTask = $p.StandardError.ReadToEndAsync()
+        $o = $p.StandardOutput.ReadToEnd()
+        if (-not $p.WaitForExit(240000)) { try { $p.Kill() } catch {}; throw 'o LibreOffice demorou demais' }
+        $pdf = @(Get-ChildItem -LiteralPath $tmp -Filter '*.pdf' -ErrorAction SilentlyContinue)[0]
+        if (-not $pdf) { throw "o LibreOffice não conseguiu converter ($((("$o $($errTask.Result)") -replace '\s+', ' ').Trim()))" }
+        Move-Item -LiteralPath $pdf.FullName -Destination $out -Force
+    } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+}
+function Convert-DocToPdf([string]$in, [string]$out, $eng) {
+    if (-not $eng) { $eng = Get-WordEngine }
+    if (-not $eng) { throw 'para converter documentos é preciso ter o Microsoft Word ou o LibreOffice (gratuito) instalado' }
+    if ($eng.Kind -eq 'word') {
+        try { Convert-DocWord $in $out; return 'Microsoft Word' }
+        catch {
+            $lo = Get-LibreOffice
+            if (-not $lo) { $m = "$($_.Exception.Message)"; if ($m -match 'senha|password') { throw 'esse documento tem senha. Abra no Word, tire a senha e tente de novo.' }; throw "o Word não conseguiu converter ($m)" }
+            Convert-DocLibre $lo $in $out; return 'LibreOffice'
+        }
+    }
+    Convert-DocLibre $eng.Path $in $out
+    return 'LibreOffice'
+}
+
 # Faz a tarefa de PDF pedida e devolve os arquivos criados
 function Invoke-PdfOp([string]$Op, [string[]]$Files, [string]$Out, $Opt) {
     switch ($Op) {
@@ -955,6 +1023,23 @@ function Invoke-PdfOp([string]$Op, [string[]]$Files, [string]$Out, $Opt) {
                 Invoke-Qpdf @($t1, '--overlay', $t2, '--', $Out) | Out-Null
             } finally { Remove-Item -LiteralPath $t1, $t2 -Force -ErrorAction SilentlyContinue }
             return @($Out)
+        }
+        'word' {
+            $feitos = @()
+            $eng = Get-WordEngine
+            $k = 0
+            foreach ($f in $Files) {
+                $k++
+                Status "Convertendo em PDF ($k de $($Files.Count)): $([IO.Path]::GetFileName($f))..." -1
+                $dir = [IO.Path]::GetDirectoryName($f)
+                $base = [IO.Path]::GetFileNameWithoutExtension($f)
+                $dest = Join-Path $dir "$base.pdf"
+                $j = 2
+                while (Test-Path -LiteralPath $dest) { $dest = Join-Path $dir "$base ($j).pdf"; $j++ }
+                [void](Convert-DocToPdf $f $dest $eng)
+                $feitos += $dest
+            }
+            return $feitos
         }
         'imageseach' {
             $feitos = @()

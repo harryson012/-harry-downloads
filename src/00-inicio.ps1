@@ -11,9 +11,14 @@ param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest, [st
 $script:t0 = [Diagnostics.Stopwatch]::StartNew()
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.13.2'
+$AppVersion = '1.14.0'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.14.0' = @(
+        'Ferramentas de PDF: nova opção "Word em PDF", que converte documentos .docx, .doc, .rtf, .odt e .txt em PDF.',
+        'Usa o Microsoft Word ou o LibreOffice (gratuito) que estiver instalado no computador.',
+        'Também no botão direito do mouse em documentos do Word: "Converter em PDF".'
+    )
     '1.13.2' = @(
         'Abre mais rápido: as partes internas já vêm prontas, então a primeira abertura depois de instalar ou atualizar não demora mais que as outras.',
         'Ao clicar no ícone aparece na hora uma telinha "Abrindo...", até a janela do programa ficar pronta.'

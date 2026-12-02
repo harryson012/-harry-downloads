@@ -77,6 +77,21 @@ jobs:
           $log = Join-Path $env:LOCALAPPDATA 'HarryDownloads\logs\harry.log'
           if (Test-Path $log) { Write-Host '--- harry.log ---'; Get-Content $log -Tail 60 }
 
+  teste-word:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar o LibreOffice e testar Word em PDF
+        shell: powershell
+        run: |
+          choco install libreoffice-fresh -y --no-progress | Select-Object -Last 3
+          $p = Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', "$PWD\HarryDownloads.ps1", '-SelfTest' -PassThru
+          if (-not $p.WaitForExit(600000)) { try { $p.Kill() } catch {}; Write-Host 'Travou.' }
+          $f = Join-Path $env:TEMP 'harry-selftest.txt'
+          if (Test-Path $f) { Get-Content $f | Select-String -Pattern 'Word|FALHA|TOTAL' }
+
   instalador:
     runs-on: windows-latest
     timeout-minutes: 15

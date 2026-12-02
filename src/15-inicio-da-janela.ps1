@@ -342,6 +342,37 @@ if ($SelfTest) {
             if (-not $op.Numbers -or $op.Mark -ne 'CONFIDENCIAL') { throw 'opções da tela erradas' }
             $ui.PdfMarkChk.IsChecked = $false
         }
+        Self-Step 'Word em PDF' {
+            $d = Join-Path $env:TEMP 'harry-word-teste'
+            if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force }
+            New-Item -ItemType Directory -Force -Path $d | Out-Null
+            # Um .docx de verdade, montado à mão (duas páginas, com acentos)
+            Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+            $docx = Join-Path $d 'Relatório de teste.docx'
+            $z = [IO.Compression.ZipFile]::Open($docx, 'Create')
+            $put = { param($n, $t) $e = $z.CreateEntry($n); $sw = New-Object IO.StreamWriter($e.Open(), (New-Object Text.UTF8Encoding $false)); $sw.Write($t); $sw.Dispose() }
+            & $put '[Content_Types].xml' '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
+            & $put '_rels/.rels' '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
+            & $put 'word/document.xml' '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:rPr><w:b/><w:sz w:val="40"/></w:rPr><w:t>Relatório de teste</w:t></w:r></w:p><w:p><w:r><w:t>Olá! Acentuação: ação, coração, pão.</w:t></w:r></w:p><w:p><w:r><w:br w:type="page"/></w:r></w:p><w:p><w:r><w:t>Segunda página.</w:t></w:r></w:p></w:body></w:document>'
+            $z.Dispose()
+            $ui.NavPdf.IsChecked = $true; $ui.PdfModeWord.IsChecked = $true
+            [void](Add-PdfListFiles $script:pdfDocs @($docx, (Join-Path $env:TEMP 'harry-pdf-teste\a.pdf')) $PdfDocExt)
+            if ($script:pdfDocs.Count -ne 1) { throw 'a lista aceitou o que não é documento' }
+            $eng = Get-WordEngine
+            if (-not $eng) {
+                if ($ui.PdfWordGetLoBtn.Visibility -ne 'Visible') { throw 'não ofereceu baixar o LibreOffice' }
+                $script:selfLog.Add('INFO  Word em PDF: sem Word nem LibreOffice neste computador (teste da conversão pulado)')
+            } else {
+                $out = @(Invoke-PdfOp 'word' @($docx) $d @{})
+                if ($out.Count -ne 1 -or -not (Test-Path -LiteralPath $out[0])) { throw 'não criou o PDF' }
+                $np = Get-PdfPageCount $out[0]
+                if ($np -ne 2) { throw "o PDF saiu com $np página(s), esperava 2" }
+                $out2 = @(Invoke-PdfOp 'word' @($docx) $d @{})
+                if ([IO.Path]::GetFileName($out2[0]) -ne 'Relatório de teste (2).pdf') { throw "não evitou sobrescrever: $($out2[0])" }
+                $script:selfLog.Add("INFO  Word em PDF com $($eng.Name): $np páginas, $([math]::Round((Get-Item $out[0]).Length / 1KB)) KB")
+            }
+            $script:pdfDocs.Clear()
+        }
         Self-Step 'menu do botão direito e pedidos' {
             Set-ContextMenu $true
             $k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Classes\SystemFileAssociations\.pdf\shell\HarryDownloads')

@@ -59,6 +59,7 @@ if ($script:Cfg.SchedAt) {
 $CtxGroups = [ordered]@{
     pdf   = @{ Ext = @('.pdf'); Itens = @(@('01', 'pdf-juntar', 'Juntar PDFs'), @('02', 'pdf-editar', 'Editar páginas (girar, apagar, reordenar)'), @('03', 'pdf-separar', 'Separar páginas'), @('04', 'pdf-numerar', "Numerar páginas e marca d'água"), @('05', 'pdf-imagens', 'Transformar em imagens'), @('06', 'pdf-senha', 'Colocar ou tirar senha')) }
     img   = @{ Ext = @('.jpg', '.jpeg', '.png', '.bmp', '.gif', '.tif', '.tiff', '.jfif'); Itens = @(@('01', 'img-pdf', 'Converter em PDF'), @('02', 'pdf-juntar', 'Juntar com PDFs')) }
+    doc   = @{ Ext = @('.docx', '.doc', '.rtf', '.odt'); Itens = @(, @('01', 'word-pdf', 'Converter em PDF')) }
     media = @{ Ext = $ConvExt; Itens = @(@('01', 'converter', 'Converter vídeo ou áudio'), @('02', 'conv-menor', 'Diminuir vídeo (WhatsApp, e-mail)')) }
 }
 function Set-ContextMenu([bool]$on) {
@@ -108,6 +109,7 @@ function Open-WithAction([string]$a, [string[]]$files) {
         'pdf-numerar' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeStamp.IsChecked = $true; Set-StampFile $files[0] }
         'pdf-imagens' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeToImg.IsChecked = $true; Set-ToImgFile $files[0] }
         'pdf-senha'   { $ui.NavPdf.IsChecked = $true; $ui.PdfModeLock.IsChecked = $true; $script:pdfLockSrc = $files[0]; $ui.PdfLockFile.Text = $files[0] }
+        'word-pdf'    { $ui.NavPdf.IsChecked = $true; $ui.PdfModeWord.IsChecked = $true; [void](Add-PdfListFiles $script:pdfDocs $files $PdfDocExt) }
         'img-pdf'     { $ui.NavPdf.IsChecked = $true; $ui.PdfModeImg.IsChecked = $true; [void](Add-PdfListFiles $script:pdfImgs $files $PdfImgExt) }
         'converter'   { $ui.NavConv.IsChecked = $true; Add-ConvFiles $files }
         'conv-menor'  { $ui.NavConv.IsChecked = $true; $ui.ConvSmall.IsChecked = $true; Add-ConvFiles $files }
@@ -146,6 +148,7 @@ $PaletteItems = @(
     New-PItem 0xE8FD "Marca d'água no PDF" 'PDF' 'marca dagua confidencial pdf carimbo' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeStamp.IsChecked = $true; $ui.PdfMarkChk.IsChecked = $true }
     New-PItem 0xE91B 'PDF em imagens (JPG ou PNG)' 'PDF' 'pdf jpg png imagem foto converter' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeToImg.IsChecked = $true }
     New-PItem 0xEB9F 'JPG e PNG em PDF' 'PDF' 'jpg png imagem foto pdf converter' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeImg.IsChecked = $true }
+    New-PItem 0xE8A5 'Word em PDF' 'PDF' 'word docx doc documento rtf odt converter pdf' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeWord.IsChecked = $true }
     New-PItem 0xE72E 'Colocar ou tirar senha do PDF' 'PDF' 'senha proteger desbloquear pdf' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeLock.IsChecked = $true }
     New-PItem 0xE714 'Converter vídeo para MP4' 'Converter' 'converter video mp4 mkv avi mov' { $ui.NavConv.IsChecked = $true; $ui.ConvMp4.IsChecked = $true }
     New-PItem 0xEC4F 'Extrair o áudio em MP3' 'Converter' 'converter mp3 audio musica som' { $ui.NavConv.IsChecked = $true; $ui.ConvMp3.IsChecked = $true }

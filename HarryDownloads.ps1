@@ -11,9 +11,14 @@ param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest, [st
 $script:t0 = [Diagnostics.Stopwatch]::StartNew()
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.13.2'
+$AppVersion = '1.14.0'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.14.0' = @(
+        'Ferramentas de PDF: nova opção "Word em PDF", que converte documentos .docx, .doc, .rtf, .odt e .txt em PDF.',
+        'Usa o Microsoft Word ou o LibreOffice (gratuito) que estiver instalado no computador.',
+        'Também no botão direito do mouse em documentos do Word: "Converter em PDF".'
+    )
     '1.13.2' = @(
         'Abre mais rápido: as partes internas já vêm prontas, então a primeira abertura depois de instalar ou atualizar não demora mais que as outras.',
         'Ao clicar no ícone aparece na hora uma telinha "Abrindo...", até a janela do programa ficar pronta.'
@@ -1227,6 +1232,74 @@ function New-StampPdf($sizes, [string]$out, $Opt) {
     } finally { $fs.Dispose() }
 }
 
+# ---------- Word em PDF (usa o Microsoft Word ou o LibreOffice instalado) ----------
+function Get-LibreOffice {
+    $cands = @((Join-Path $env:ProgramFiles 'LibreOffice\program\soffice.exe'))
+    if (${env:ProgramFiles(x86)}) { $cands += (Join-Path ${env:ProgramFiles(x86)} 'LibreOffice\program\soffice.exe') }
+    $cands += (Join-Path $env:LOCALAPPDATA 'Programs\LibreOffice\program\soffice.exe')
+    foreach ($k in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\soffice.exe', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\App Paths\soffice.exe')) {
+        try { $v = (Get-ItemProperty -LiteralPath $k -ErrorAction Stop).'(default)'; if ($v) { $cands += $v.Trim('"') } } catch {}
+    }
+    foreach ($c in $cands) { if ($c -and (Test-Path -LiteralPath $c)) { return $c } }
+    return $null
+}
+function Get-WordEngine {
+    if (Test-Path -LiteralPath 'Registry::HKEY_CLASSES_ROOT\Word.Application\CLSID') { return @{ Kind = 'word'; Name = 'Microsoft Word' } }
+    $lo = Get-LibreOffice
+    if ($lo) { return @{ Kind = 'libre'; Name = 'LibreOffice'; Path = $lo } }
+    return $null
+}
+function Convert-DocWord([string]$in, [string]$out) {
+    $w = New-Object -ComObject Word.Application
+    try {
+        $w.Visible = $false
+        $w.DisplayAlerts = 0
+        try { $w.AutomationSecurity = 3 } catch {}
+        # Senha falsa: um documento protegido dá erro em vez de abrir uma janela pedindo a senha
+        $d = $w.Documents.Open($in, $false, $true, $false, 'harry-sem-senha')
+        try { $d.ExportAsFixedFormat($out, 17) } finally { $d.Close(0) }
+    } finally {
+        try { if ($w.Documents.Count -eq 0) { $w.Quit(0) } } catch {}
+        try { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($w) } catch {}
+    }
+    if (-not (Test-Path -LiteralPath $out)) { throw 'o Word não criou o PDF' }
+}
+function Convert-DocLibre([string]$lo, [string]$in, [string]$out) {
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('harry-lo-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $perfil = Join-Path ([IO.Path]::GetTempPath()) 'harry-lo-perfil'
+    New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+    try {
+        # Perfil separado: funciona mesmo se o LibreOffice já estiver aberto
+        $uri = ([Uri]$perfil).AbsoluteUri
+        $a = @("-env:UserInstallation=$uri", '--headless', '--norestore', '--nolockcheck', '--convert-to', 'pdf', '--outdir', $tmp, $in)
+        $psi = New-Object System.Diagnostics.ProcessStartInfo $lo
+        $psi.Arguments = (@($a | ForEach-Object { Quote-Arg $_ }) -join ' ')
+        $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+        $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+        $p = [System.Diagnostics.Process]::Start($psi)
+        $errTask = $p.StandardError.ReadToEndAsync()
+        $o = $p.StandardOutput.ReadToEnd()
+        if (-not $p.WaitForExit(240000)) { try { $p.Kill() } catch {}; throw 'o LibreOffice demorou demais' }
+        $pdf = @(Get-ChildItem -LiteralPath $tmp -Filter '*.pdf' -ErrorAction SilentlyContinue)[0]
+        if (-not $pdf) { throw "o LibreOffice não conseguiu converter ($((("$o $($errTask.Result)") -replace '\s+', ' ').Trim()))" }
+        Move-Item -LiteralPath $pdf.FullName -Destination $out -Force
+    } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+}
+function Convert-DocToPdf([string]$in, [string]$out, $eng) {
+    if (-not $eng) { $eng = Get-WordEngine }
+    if (-not $eng) { throw 'para converter documentos é preciso ter o Microsoft Word ou o LibreOffice (gratuito) instalado' }
+    if ($eng.Kind -eq 'word') {
+        try { Convert-DocWord $in $out; return 'Microsoft Word' }
+        catch {
+            $lo = Get-LibreOffice
+            if (-not $lo) { $m = "$($_.Exception.Message)"; if ($m -match 'senha|password') { throw 'esse documento tem senha. Abra no Word, tire a senha e tente de novo.' }; throw "o Word não conseguiu converter ($m)" }
+            Convert-DocLibre $lo $in $out; return 'LibreOffice'
+        }
+    }
+    Convert-DocLibre $eng.Path $in $out
+    return 'LibreOffice'
+}
+
 # Faz a tarefa de PDF pedida e devolve os arquivos criados
 function Invoke-PdfOp([string]$Op, [string[]]$Files, [string]$Out, $Opt) {
     switch ($Op) {
@@ -1303,6 +1376,23 @@ function Invoke-PdfOp([string]$Op, [string[]]$Files, [string]$Out, $Opt) {
                 Invoke-Qpdf @($t1, '--overlay', $t2, '--', $Out) | Out-Null
             } finally { Remove-Item -LiteralPath $t1, $t2 -Force -ErrorAction SilentlyContinue }
             return @($Out)
+        }
+        'word' {
+            $feitos = @()
+            $eng = Get-WordEngine
+            $k = 0
+            foreach ($f in $Files) {
+                $k++
+                Status "Convertendo em PDF ($k de $($Files.Count)): $([IO.Path]::GetFileName($f))..." -1
+                $dir = [IO.Path]::GetDirectoryName($f)
+                $base = [IO.Path]::GetFileNameWithoutExtension($f)
+                $dest = Join-Path $dir "$base.pdf"
+                $j = 2
+                while (Test-Path -LiteralPath $dest) { $dest = Join-Path $dir "$base ($j).pdf"; $j++ }
+                [void](Convert-DocToPdf $f $dest $eng)
+                $feitos += $dest
+            }
+            return $feitos
         }
         'imageseach' {
             $feitos = @()
@@ -3107,6 +3197,7 @@ try {
             <RadioButton x:Name="PdfModeStamp" Style="{StaticResource TabChip}" Tag="&#xE8FD;" Content="Numerar e marca d'água"/>
             <RadioButton x:Name="PdfModeToImg" Style="{StaticResource TabChip}" Tag="&#xE91B;" Content="PDF em imagens"/>
             <RadioButton x:Name="PdfModeImg" Style="{StaticResource TabChip}" Tag="&#xEB9F;" Content="JPG e PNG em PDF"/>
+            <RadioButton x:Name="PdfModeWord" Style="{StaticResource TabChip}" Tag="&#xE8A5;" Content="Word em PDF"/>
             <RadioButton x:Name="PdfModeLock" Style="{StaticResource TabChip}" Tag="&#xE72E;" Content="Senha"/>
           </WrapPanel>
 
@@ -3252,6 +3343,29 @@ try {
                 </ComboBox>
               </StackPanel>
               <Button x:Name="PdfToImgBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE91B;" Content="Converter em imagens" HorizontalAlignment="Left" Margin="0,16,0,0"/>
+            </StackPanel>
+          </Border>
+
+          <!-- Word em PDF -->
+          <Border x:Name="PdfWord" Style="{StaticResource Card}" Margin="0,6,0,0" Visibility="Collapsed">
+            <StackPanel>
+              <TextBlock Text="Converta documentos do Word em PDF" Style="{StaticResource Label}"/>
+              <TextBlock Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,0,0,8" Text="Funciona com .docx, .doc, .rtf, .odt e .txt. O PDF fica na mesma pasta do documento, com o mesmo nome."/>
+              <Border x:Name="PdfWordEngineBox" CornerRadius="8" Background="{DynamicResource SelBrush}" Padding="12,8" Margin="0,0,0,10">
+                <StackPanel>
+                  <TextBlock x:Name="PdfWordEngine" TextWrapping="Wrap" Text="Procurando o Word ou o LibreOffice..."/>
+                  <Button x:Name="PdfWordGetLoBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE774;" Content="Baixar o LibreOffice (grátis)" HorizontalAlignment="Left" Margin="0,8,0,0" Visibility="Collapsed"/>
+                </StackPanel>
+              </Border>
+              <ListBox x:Name="PdfWordList" Height="140" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}" Background="Transparent" Foreground="{DynamicResource InkBrush}">
+                <ListBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8A5;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource SecFgBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding Texto}" VerticalAlignment="Center"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
+              </ListBox>
+              <WrapPanel Margin="0,10,0,0">
+                <Button x:Name="PdfWordAddBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE710;" Content="Adicionar documentos" Margin="0,0,8,8"/>
+                <Button x:Name="PdfWordRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Remover" Margin="0,0,8,8"/>
+                <Button x:Name="PdfWordClearBtn" Style="{StaticResource SecondaryBtn}" Content="Limpar" Margin="0,0,8,8"/>
+              </WrapPanel>
+              <Button x:Name="PdfWordBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xEA90;" Content="Converter em PDF" HorizontalAlignment="Left" Margin="0,6,0,0"/>
             </StackPanel>
           </Border>
 
@@ -6386,10 +6500,10 @@ $ui.PdfPages.ItemsSource = $script:pdfPages
 $PdfImgExt = @('.jpg', '.jpeg', '.png', '.bmp', '.gif', '.tif', '.tiff', '.jfif')
 
 function Show-PdfMode {
-    $map = @{ PdfModeMerge = 'PdfMerge'; PdfModeSplit = 'PdfSplit'; PdfModeEdit = 'PdfEdit'; PdfModeImg = 'PdfImg'; PdfModeLock = 'PdfLock'; PdfModeStamp = 'PdfStamp'; PdfModeToImg = 'PdfToImg' }
+    $map = @{ PdfModeMerge = 'PdfMerge'; PdfModeSplit = 'PdfSplit'; PdfModeEdit = 'PdfEdit'; PdfModeImg = 'PdfImg'; PdfModeLock = 'PdfLock'; PdfModeStamp = 'PdfStamp'; PdfModeToImg = 'PdfToImg'; PdfModeWord = 'PdfWord' }
     foreach ($k in $map.Keys) { $ui[$map[$k]].Visibility = if ($ui[$k].IsChecked) { 'Visible' } else { 'Collapsed' } }
 }
-foreach ($k in @('PdfModeMerge', 'PdfModeSplit', 'PdfModeEdit', 'PdfModeImg', 'PdfModeLock', 'PdfModeStamp', 'PdfModeToImg')) { $ui[$k].Add_Checked({ Show-PdfMode }) }
+foreach ($k in @('PdfModeMerge', 'PdfModeSplit', 'PdfModeEdit', 'PdfModeImg', 'PdfModeLock', 'PdfModeStamp', 'PdfModeToImg', 'PdfModeWord')) { $ui[$k].Add_Checked({ Show-PdfMode }) }
 
 function Get-FreePath([string]$dir, [string]$name, [string]$ext) {
     $name = Clean $name
@@ -6451,13 +6565,15 @@ function Handle-PdfDone($m) {
         'pages'  { "✔  Pronto! PDF editado salvo em: $($m.Out)" }
         'images' { "✔  Pronto! PDF criado em: $($m.Out)" }
         'imageseach' { "✔  Pronto! $n PDF(s) criados ao lado das imagens, na pasta: $($m.Out)" }
+        'word'   { if ($n -eq 1) { "✔  Pronto! PDF criado em: $($script:pdfLast[0])" } else { "✔  Pronto! $n PDF(s) criados ao lado dos documentos, na pasta: $($m.Out)" } }
         'toimages' { "✔  Pronto! $n imagem(ns) criadas na pasta: $($m.Out)" }
         'stamp'  { "✔  Pronto! PDF salvo em: $($m.Out)" }
         'lock'   { "✔  Pronto! Cópia com senha salva em: $($m.Out)" }
         'unlock' { "✔  Pronto! Cópia sem senha salva em: $($m.Out)" }
         default  { '✔  Pronto!' }
     }
-    if ($m.Op -in @('split', 'imageseach', 'toimages')) { Set-Btn $ui.PdfOpenBtn 0xE838 'Abrir a pasta'; $ui.PdfFolderBtn.Visibility = 'Collapsed' }
+    if ($m.Op -eq 'word' -and $script:pdfLast.Count -eq 1) { $m.Out = $script:pdfLast[0] }
+    if ($m.Op -in @('split', 'imageseach', 'toimages') -or ($m.Op -eq 'word' -and $script:pdfLast.Count -gt 1)) { Set-Btn $ui.PdfOpenBtn 0xE838 'Abrir a pasta'; $ui.PdfFolderBtn.Visibility = 'Collapsed' }
     else { Set-Btn $ui.PdfOpenBtn 0xE8E5 'Abrir PDF'; $ui.PdfFolderBtn.Visibility = 'Visible' }
     $ui.PdfDoneBtns.Visibility = 'Visible'
     $script:pdfLastOut = $m.Out
@@ -6625,6 +6741,8 @@ $ui.PdfDrop.Add_Drop({
     param($s, $e)
     $f = [string[]]$e.Data.GetData([Windows.DataFormats]::FileDrop)
     if (-not $f) { return }
+    $docs = @($f | Where-Object { [IO.Path]::GetExtension($_).ToLower() -in $PdfDocExt })
+    if ($docs.Count -gt 0) { $ui.PdfModeWord.IsChecked = $true; [void](Add-PdfListFiles $script:pdfDocs $docs $PdfDocExt); return }
     $pdfs = @($f | Where-Object { [IO.Path]::GetExtension($_).ToLower() -eq '.pdf' })
     $imgs = @($f | Where-Object { [IO.Path]::GetExtension($_).ToLower() -in $PdfImgExt })
     if ($imgs.Count -gt 0 -and $pdfs.Count -eq 0 -and -not $ui.PdfModeMerge.IsChecked) { $ui.PdfModeImg.IsChecked = $true; [void](Add-PdfListFiles $script:pdfImgs $imgs $PdfImgExt); return }
@@ -6636,6 +6754,40 @@ $ui.PdfDrop.Add_Drop({
     elseif ($ui.PdfModeStamp.IsChecked) { Set-StampFile $pdfs[0] }
     elseif ($ui.PdfModeToImg.IsChecked) { Set-ToImgFile $pdfs[0] }
     else { $ui.PdfModeMerge.IsChecked = $true; [void](Add-PdfListFiles $script:pdfMerge $pdfs @('.pdf')) }
+})
+
+# Word em PDF
+$PdfDocExt = @('.docx', '.doc', '.docm', '.dotx', '.rtf', '.odt', '.txt')
+$script:pdfDocs = New-Object System.Collections.ObjectModel.ObservableCollection[object]
+$ui.PdfWordList.ItemsSource = $script:pdfDocs
+$script:wordEng = $null
+function Update-WordEngine {
+    $script:wordEng = Get-WordEngine
+    if ($script:wordEng) {
+        $ui.PdfWordEngine.Text = "Vai usar o $($script:wordEng.Name), que está instalado neste computador."
+        $ui.PdfWordGetLoBtn.Visibility = 'Collapsed'
+    } else {
+        $ui.PdfWordEngine.Text = '⚠  Para converter documentos, o programa usa o Microsoft Word ou o LibreOffice, e nenhum dos dois está instalado. O LibreOffice é gratuito: instale e volte aqui.'
+        $ui.PdfWordGetLoBtn.Visibility = 'Visible'
+    }
+}
+$ui.PdfModeWord.Add_Checked({ Update-WordEngine })
+$ui.PdfWordGetLoBtn.Add_Click({ try { Start-Process 'https://www.libreoffice.org/download/download-libreoffice/' } catch {} })
+$ui.PdfWordAddBtn.Add_Click({
+    $dlg = New-Object Microsoft.Win32.OpenFileDialog
+    $dlg.Title = 'Escolha os documentos'
+    $dlg.Multiselect = $true
+    $dlg.Filter = 'Documentos (Word, RTF, ODT, TXT)|*.docx;*.doc;*.docm;*.dotx;*.rtf;*.odt;*.txt|Todos os arquivos|*.*'
+    if ($dlg.ShowDialog($win)) { [void](Add-PdfListFiles $script:pdfDocs $dlg.FileNames $PdfDocExt) }
+})
+$ui.PdfWordRemoveBtn.Add_Click({ $x = $ui.PdfWordList.SelectedItem; if ($x) { [void]$script:pdfDocs.Remove($x) } })
+$ui.PdfWordClearBtn.Add_Click({ $script:pdfDocs.Clear() })
+$ui.PdfWordBtn.Add_Click({
+    if ($script:pdfDocs.Count -lt 1) { [void](Show-Msg 'Adicione pelo menos um documento.'); return }
+    Update-WordEngine
+    if (-not $script:wordEng) { [void](Show-Msg 'Instale o LibreOffice (gratuito) ou o Microsoft Word para converter documentos em PDF.' 'Warning'); return }
+    $f = @($script:pdfDocs | ForEach-Object { $_.Path })
+    Start-PdfOp 'word' $f ([IO.Path]::GetDirectoryName($f[0])) @{}
 })
 
 # Numerar e marca d'água / PDF em imagens
@@ -7023,6 +7175,7 @@ if ($script:Cfg.SchedAt) {
 $CtxGroups = [ordered]@{
     pdf   = @{ Ext = @('.pdf'); Itens = @(@('01', 'pdf-juntar', 'Juntar PDFs'), @('02', 'pdf-editar', 'Editar páginas (girar, apagar, reordenar)'), @('03', 'pdf-separar', 'Separar páginas'), @('04', 'pdf-numerar', "Numerar páginas e marca d'água"), @('05', 'pdf-imagens', 'Transformar em imagens'), @('06', 'pdf-senha', 'Colocar ou tirar senha')) }
     img   = @{ Ext = @('.jpg', '.jpeg', '.png', '.bmp', '.gif', '.tif', '.tiff', '.jfif'); Itens = @(@('01', 'img-pdf', 'Converter em PDF'), @('02', 'pdf-juntar', 'Juntar com PDFs')) }
+    doc   = @{ Ext = @('.docx', '.doc', '.rtf', '.odt'); Itens = @(, @('01', 'word-pdf', 'Converter em PDF')) }
     media = @{ Ext = $ConvExt; Itens = @(@('01', 'converter', 'Converter vídeo ou áudio'), @('02', 'conv-menor', 'Diminuir vídeo (WhatsApp, e-mail)')) }
 }
 function Set-ContextMenu([bool]$on) {
@@ -7072,6 +7225,7 @@ function Open-WithAction([string]$a, [string[]]$files) {
         'pdf-numerar' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeStamp.IsChecked = $true; Set-StampFile $files[0] }
         'pdf-imagens' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeToImg.IsChecked = $true; Set-ToImgFile $files[0] }
         'pdf-senha'   { $ui.NavPdf.IsChecked = $true; $ui.PdfModeLock.IsChecked = $true; $script:pdfLockSrc = $files[0]; $ui.PdfLockFile.Text = $files[0] }
+        'word-pdf'    { $ui.NavPdf.IsChecked = $true; $ui.PdfModeWord.IsChecked = $true; [void](Add-PdfListFiles $script:pdfDocs $files $PdfDocExt) }
         'img-pdf'     { $ui.NavPdf.IsChecked = $true; $ui.PdfModeImg.IsChecked = $true; [void](Add-PdfListFiles $script:pdfImgs $files $PdfImgExt) }
         'converter'   { $ui.NavConv.IsChecked = $true; Add-ConvFiles $files }
         'conv-menor'  { $ui.NavConv.IsChecked = $true; $ui.ConvSmall.IsChecked = $true; Add-ConvFiles $files }
@@ -7110,6 +7264,7 @@ $PaletteItems = @(
     New-PItem 0xE8FD "Marca d'água no PDF" 'PDF' 'marca dagua confidencial pdf carimbo' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeStamp.IsChecked = $true; $ui.PdfMarkChk.IsChecked = $true }
     New-PItem 0xE91B 'PDF em imagens (JPG ou PNG)' 'PDF' 'pdf jpg png imagem foto converter' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeToImg.IsChecked = $true }
     New-PItem 0xEB9F 'JPG e PNG em PDF' 'PDF' 'jpg png imagem foto pdf converter' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeImg.IsChecked = $true }
+    New-PItem 0xE8A5 'Word em PDF' 'PDF' 'word docx doc documento rtf odt converter pdf' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeWord.IsChecked = $true }
     New-PItem 0xE72E 'Colocar ou tirar senha do PDF' 'PDF' 'senha proteger desbloquear pdf' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeLock.IsChecked = $true }
     New-PItem 0xE714 'Converter vídeo para MP4' 'Converter' 'converter video mp4 mkv avi mov' { $ui.NavConv.IsChecked = $true; $ui.ConvMp4.IsChecked = $true }
     New-PItem 0xEC4F 'Extrair o áudio em MP3' 'Converter' 'converter mp3 audio musica som' { $ui.NavConv.IsChecked = $true; $ui.ConvMp3.IsChecked = $true }
@@ -7521,6 +7676,37 @@ if ($SelfTest) {
             $op = Get-StampOpt
             if (-not $op.Numbers -or $op.Mark -ne 'CONFIDENCIAL') { throw 'opções da tela erradas' }
             $ui.PdfMarkChk.IsChecked = $false
+        }
+        Self-Step 'Word em PDF' {
+            $d = Join-Path $env:TEMP 'harry-word-teste'
+            if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force }
+            New-Item -ItemType Directory -Force -Path $d | Out-Null
+            # Um .docx de verdade, montado à mão (duas páginas, com acentos)
+            Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+            $docx = Join-Path $d 'Relatório de teste.docx'
+            $z = [IO.Compression.ZipFile]::Open($docx, 'Create')
+            $put = { param($n, $t) $e = $z.CreateEntry($n); $sw = New-Object IO.StreamWriter($e.Open(), (New-Object Text.UTF8Encoding $false)); $sw.Write($t); $sw.Dispose() }
+            & $put '[Content_Types].xml' '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
+            & $put '_rels/.rels' '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
+            & $put 'word/document.xml' '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:rPr><w:b/><w:sz w:val="40"/></w:rPr><w:t>Relatório de teste</w:t></w:r></w:p><w:p><w:r><w:t>Olá! Acentuação: ação, coração, pão.</w:t></w:r></w:p><w:p><w:r><w:br w:type="page"/></w:r></w:p><w:p><w:r><w:t>Segunda página.</w:t></w:r></w:p></w:body></w:document>'
+            $z.Dispose()
+            $ui.NavPdf.IsChecked = $true; $ui.PdfModeWord.IsChecked = $true
+            [void](Add-PdfListFiles $script:pdfDocs @($docx, (Join-Path $env:TEMP 'harry-pdf-teste\a.pdf')) $PdfDocExt)
+            if ($script:pdfDocs.Count -ne 1) { throw 'a lista aceitou o que não é documento' }
+            $eng = Get-WordEngine
+            if (-not $eng) {
+                if ($ui.PdfWordGetLoBtn.Visibility -ne 'Visible') { throw 'não ofereceu baixar o LibreOffice' }
+                $script:selfLog.Add('INFO  Word em PDF: sem Word nem LibreOffice neste computador (teste da conversão pulado)')
+            } else {
+                $out = @(Invoke-PdfOp 'word' @($docx) $d @{})
+                if ($out.Count -ne 1 -or -not (Test-Path -LiteralPath $out[0])) { throw 'não criou o PDF' }
+                $np = Get-PdfPageCount $out[0]
+                if ($np -ne 2) { throw "o PDF saiu com $np página(s), esperava 2" }
+                $out2 = @(Invoke-PdfOp 'word' @($docx) $d @{})
+                if ([IO.Path]::GetFileName($out2[0]) -ne 'Relatório de teste (2).pdf') { throw "não evitou sobrescrever: $($out2[0])" }
+                $script:selfLog.Add("INFO  Word em PDF com $($eng.Name): $np páginas, $([math]::Round((Get-Item $out[0]).Length / 1KB)) KB")
+            }
+            $script:pdfDocs.Clear()
         }
         Self-Step 'menu do botão direito e pedidos' {
             Set-ContextMenu $true

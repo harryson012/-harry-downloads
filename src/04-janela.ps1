@@ -1022,6 +1022,7 @@ try {
             <RadioButton x:Name="PdfModeStamp" Style="{StaticResource TabChip}" Tag="&#xE8FD;" Content="Numerar e marca d'água"/>
             <RadioButton x:Name="PdfModeToImg" Style="{StaticResource TabChip}" Tag="&#xE91B;" Content="PDF em imagens"/>
             <RadioButton x:Name="PdfModeImg" Style="{StaticResource TabChip}" Tag="&#xEB9F;" Content="JPG e PNG em PDF"/>
+            <RadioButton x:Name="PdfModeWord" Style="{StaticResource TabChip}" Tag="&#xE8A5;" Content="Word em PDF"/>
             <RadioButton x:Name="PdfModeLock" Style="{StaticResource TabChip}" Tag="&#xE72E;" Content="Senha"/>
           </WrapPanel>
 
@@ -1167,6 +1168,29 @@ try {
                 </ComboBox>
               </StackPanel>
               <Button x:Name="PdfToImgBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE91B;" Content="Converter em imagens" HorizontalAlignment="Left" Margin="0,16,0,0"/>
+            </StackPanel>
+          </Border>
+
+          <!-- Word em PDF -->
+          <Border x:Name="PdfWord" Style="{StaticResource Card}" Margin="0,6,0,0" Visibility="Collapsed">
+            <StackPanel>
+              <TextBlock Text="Converta documentos do Word em PDF" Style="{StaticResource Label}"/>
+              <TextBlock Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,0,0,8" Text="Funciona com .docx, .doc, .rtf, .odt e .txt. O PDF fica na mesma pasta do documento, com o mesmo nome."/>
+              <Border x:Name="PdfWordEngineBox" CornerRadius="8" Background="{DynamicResource SelBrush}" Padding="12,8" Margin="0,0,0,10">
+                <StackPanel>
+                  <TextBlock x:Name="PdfWordEngine" TextWrapping="Wrap" Text="Procurando o Word ou o LibreOffice..."/>
+                  <Button x:Name="PdfWordGetLoBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE774;" Content="Baixar o LibreOffice (grátis)" HorizontalAlignment="Left" Margin="0,8,0,0" Visibility="Collapsed"/>
+                </StackPanel>
+              </Border>
+              <ListBox x:Name="PdfWordList" Height="140" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}" Background="Transparent" Foreground="{DynamicResource InkBrush}">
+                <ListBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8A5;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource SecFgBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding Texto}" VerticalAlignment="Center"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
+              </ListBox>
+              <WrapPanel Margin="0,10,0,0">
+                <Button x:Name="PdfWordAddBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE710;" Content="Adicionar documentos" Margin="0,0,8,8"/>
+                <Button x:Name="PdfWordRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Remover" Margin="0,0,8,8"/>
+                <Button x:Name="PdfWordClearBtn" Style="{StaticResource SecondaryBtn}" Content="Limpar" Margin="0,0,8,8"/>
+              </WrapPanel>
+              <Button x:Name="PdfWordBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xEA90;" Content="Converter em PDF" HorizontalAlignment="Left" Margin="0,6,0,0"/>
             </StackPanel>
           </Border>
 

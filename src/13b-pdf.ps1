@@ -39,10 +39,10 @@ $ui.PdfPages.ItemsSource = $script:pdfPages
 $PdfImgExt = @('.jpg', '.jpeg', '.png', '.bmp', '.gif', '.tif', '.tiff', '.jfif')
 
 function Show-PdfMode {
-    $map = @{ PdfModeMerge = 'PdfMerge'; PdfModeSplit = 'PdfSplit'; PdfModeEdit = 'PdfEdit'; PdfModeImg = 'PdfImg'; PdfModeLock = 'PdfLock'; PdfModeStamp = 'PdfStamp'; PdfModeToImg = 'PdfToImg' }
+    $map = @{ PdfModeMerge = 'PdfMerge'; PdfModeSplit = 'PdfSplit'; PdfModeEdit = 'PdfEdit'; PdfModeImg = 'PdfImg'; PdfModeLock = 'PdfLock'; PdfModeStamp = 'PdfStamp'; PdfModeToImg = 'PdfToImg'; PdfModeWord = 'PdfWord' }
     foreach ($k in $map.Keys) { $ui[$map[$k]].Visibility = if ($ui[$k].IsChecked) { 'Visible' } else { 'Collapsed' } }
 }
-foreach ($k in @('PdfModeMerge', 'PdfModeSplit', 'PdfModeEdit', 'PdfModeImg', 'PdfModeLock', 'PdfModeStamp', 'PdfModeToImg')) { $ui[$k].Add_Checked({ Show-PdfMode }) }
+foreach ($k in @('PdfModeMerge', 'PdfModeSplit', 'PdfModeEdit', 'PdfModeImg', 'PdfModeLock', 'PdfModeStamp', 'PdfModeToImg', 'PdfModeWord')) { $ui[$k].Add_Checked({ Show-PdfMode }) }
 
 function Get-FreePath([string]$dir, [string]$name, [string]$ext) {
     $name = Clean $name
@@ -104,13 +104,15 @@ function Handle-PdfDone($m) {
         'pages'  { "✔  Pronto! PDF editado salvo em: $($m.Out)" }
         'images' { "✔  Pronto! PDF criado em: $($m.Out)" }
         'imageseach' { "✔  Pronto! $n PDF(s) criados ao lado das imagens, na pasta: $($m.Out)" }
+        'word'   { if ($n -eq 1) { "✔  Pronto! PDF criado em: $($script:pdfLast[0])" } else { "✔  Pronto! $n PDF(s) criados ao lado dos documentos, na pasta: $($m.Out)" } }
         'toimages' { "✔  Pronto! $n imagem(ns) criadas na pasta: $($m.Out)" }
         'stamp'  { "✔  Pronto! PDF salvo em: $($m.Out)" }
         'lock'   { "✔  Pronto! Cópia com senha salva em: $($m.Out)" }
         'unlock' { "✔  Pronto! Cópia sem senha salva em: $($m.Out)" }
         default  { '✔  Pronto!' }
     }
-    if ($m.Op -in @('split', 'imageseach', 'toimages')) { Set-Btn $ui.PdfOpenBtn 0xE838 'Abrir a pasta'; $ui.PdfFolderBtn.Visibility = 'Collapsed' }
+    if ($m.Op -eq 'word' -and $script:pdfLast.Count -eq 1) { $m.Out = $script:pdfLast[0] }
+    if ($m.Op -in @('split', 'imageseach', 'toimages') -or ($m.Op -eq 'word' -and $script:pdfLast.Count -gt 1)) { Set-Btn $ui.PdfOpenBtn 0xE838 'Abrir a pasta'; $ui.PdfFolderBtn.Visibility = 'Collapsed' }
     else { Set-Btn $ui.PdfOpenBtn 0xE8E5 'Abrir PDF'; $ui.PdfFolderBtn.Visibility = 'Visible' }
     $ui.PdfDoneBtns.Visibility = 'Visible'
     $script:pdfLastOut = $m.Out
@@ -278,6 +280,8 @@ $ui.PdfDrop.Add_Drop({
     param($s, $e)
     $f = [string[]]$e.Data.GetData([Windows.DataFormats]::FileDrop)
     if (-not $f) { return }
+    $docs = @($f | Where-Object { [IO.Path]::GetExtension($_).ToLower() -in $PdfDocExt })
+    if ($docs.Count -gt 0) { $ui.PdfModeWord.IsChecked = $true; [void](Add-PdfListFiles $script:pdfDocs $docs $PdfDocExt); return }
     $pdfs = @($f | Where-Object { [IO.Path]::GetExtension($_).ToLower() -eq '.pdf' })
     $imgs = @($f | Where-Object { [IO.Path]::GetExtension($_).ToLower() -in $PdfImgExt })
     if ($imgs.Count -gt 0 -and $pdfs.Count -eq 0 -and -not $ui.PdfModeMerge.IsChecked) { $ui.PdfModeImg.IsChecked = $true; [void](Add-PdfListFiles $script:pdfImgs $imgs $PdfImgExt); return }
@@ -289,6 +293,40 @@ $ui.PdfDrop.Add_Drop({
     elseif ($ui.PdfModeStamp.IsChecked) { Set-StampFile $pdfs[0] }
     elseif ($ui.PdfModeToImg.IsChecked) { Set-ToImgFile $pdfs[0] }
     else { $ui.PdfModeMerge.IsChecked = $true; [void](Add-PdfListFiles $script:pdfMerge $pdfs @('.pdf')) }
+})
+
+# Word em PDF
+$PdfDocExt = @('.docx', '.doc', '.docm', '.dotx', '.rtf', '.odt', '.txt')
+$script:pdfDocs = New-Object System.Collections.ObjectModel.ObservableCollection[object]
+$ui.PdfWordList.ItemsSource = $script:pdfDocs
+$script:wordEng = $null
+function Update-WordEngine {
+    $script:wordEng = Get-WordEngine
+    if ($script:wordEng) {
+        $ui.PdfWordEngine.Text = "Vai usar o $($script:wordEng.Name), que está instalado neste computador."
+        $ui.PdfWordGetLoBtn.Visibility = 'Collapsed'
+    } else {
+        $ui.PdfWordEngine.Text = '⚠  Para converter documentos, o programa usa o Microsoft Word ou o LibreOffice, e nenhum dos dois está instalado. O LibreOffice é gratuito: instale e volte aqui.'
+        $ui.PdfWordGetLoBtn.Visibility = 'Visible'
+    }
+}
+$ui.PdfModeWord.Add_Checked({ Update-WordEngine })
+$ui.PdfWordGetLoBtn.Add_Click({ try { Start-Process 'https://www.libreoffice.org/download/download-libreoffice/' } catch {} })
+$ui.PdfWordAddBtn.Add_Click({
+    $dlg = New-Object Microsoft.Win32.OpenFileDialog
+    $dlg.Title = 'Escolha os documentos'
+    $dlg.Multiselect = $true
+    $dlg.Filter = 'Documentos (Word, RTF, ODT, TXT)|*.docx;*.doc;*.docm;*.dotx;*.rtf;*.odt;*.txt|Todos os arquivos|*.*'
+    if ($dlg.ShowDialog($win)) { [void](Add-PdfListFiles $script:pdfDocs $dlg.FileNames $PdfDocExt) }
+})
+$ui.PdfWordRemoveBtn.Add_Click({ $x = $ui.PdfWordList.SelectedItem; if ($x) { [void]$script:pdfDocs.Remove($x) } })
+$ui.PdfWordClearBtn.Add_Click({ $script:pdfDocs.Clear() })
+$ui.PdfWordBtn.Add_Click({
+    if ($script:pdfDocs.Count -lt 1) { [void](Show-Msg 'Adicione pelo menos um documento.'); return }
+    Update-WordEngine
+    if (-not $script:wordEng) { [void](Show-Msg 'Instale o LibreOffice (gratuito) ou o Microsoft Word para converter documentos em PDF.' 'Warning'); return }
+    $f = @($script:pdfDocs | ForEach-Object { $_.Path })
+    Start-PdfOp 'word' $f ([IO.Path]::GetDirectoryName($f[0])) @{}
 })
 
 # Numerar e marca d'água / PDF em imagens
