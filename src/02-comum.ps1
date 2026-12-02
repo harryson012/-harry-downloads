@@ -958,9 +958,10 @@ function Find-Books([string]$q, [bool]$pt) {
     $errs = @()
     $h = @{ 'User-Agent' = 'HarryDownloads (livros de dominio publico)' }
     try {
+        if ($env:HARRY_NO_GUTENDEX) { throw 'teste do plano B' }
         $u = 'https://gutendex.com/books/?search=' + [Uri]::EscapeDataString($q)
         if ($pt) { $u += '&languages=pt' }
-        $j = Invoke-RestMethod -UseBasicParsing -Uri $u -Headers $h -TimeoutSec 40
+        $j = Invoke-RestMethod -UseBasicParsing -Uri $u -Headers $h -TimeoutSec 25
         foreach ($b in @($j.results)) {
             if ($b.copyright -eq $true) { continue }
             $fm = @{}
@@ -971,7 +972,23 @@ function Find-Books([string]$q, [bool]$pt) {
                         Lang = (@($b.languages) -join ', '); Cover = $fm['image/jpeg']; Epub = $fm['application/epub+zip']; Txt = $txt; Pdf = ''
                         Page = "https://www.gutenberg.org/ebooks/$($b.id)" })
         }
-    } catch { $errs += "Project Gutenberg: $($_.Exception.Message)" }
+    } catch {
+        # Plano B: a busca do próprio Project Gutenberg (formato OPDS)
+        try {
+            $x = [xml](Invoke-WebRequest -UseBasicParsing -Uri ('https://www.gutenberg.org/ebooks/search.opds/?query=' + [Uri]::EscapeDataString($q)) -Headers @{ 'User-Agent' = $UA } -TimeoutSec 30).Content
+            foreach ($e in @($x.feed.entry)) {
+                $href = @($e.link | ForEach-Object { "$($_.href)" } | Where-Object { $_ -match '/ebooks/(\d+)' })[0]
+                if (-not $href -or $href -notmatch '/ebooks/(\d+)') { continue }
+                $id = $matches[1]
+                $tit = if ($e.title -is [string]) { $e.title } else { "$($e.title.'#text')" }
+                $aut = if ($e.content) { if ($e.content -is [string]) { $e.content } else { "$($e.content.'#text')" } } elseif ($e.author) { "$($e.author.name)" } else { '' }
+                $res.Add(@{ Src = 'Project Gutenberg'; Id = $id; Title = $tit.Trim(); Author = $aut.Trim(); Year = ''; Lang = ''
+                            Cover = "https://www.gutenberg.org/cache/epub/$id/pg$id.cover.medium.jpg"
+                            Epub = "https://www.gutenberg.org/ebooks/$id.epub3.images"; Txt = "https://www.gutenberg.org/ebooks/$id.txt.utf-8"; Pdf = ''
+                            Page = "https://www.gutenberg.org/ebooks/$id" })
+            }
+        } catch { $errs += "Project Gutenberg: $($_.Exception.Message)" }
+    }
     try {
         $qq = "$q ebook_access:public"
         if ($pt) { $qq += ' language:por' }

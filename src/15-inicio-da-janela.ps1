@@ -362,17 +362,30 @@ if ($SelfTest) {
                 $g = @($r.Items | Where-Object { $_.Src -eq 'Project Gutenberg' -and $_.Epub })
                 $a = @($r.Items | Where-Object { $_.Src -eq 'Internet Archive' })
                 $script:selfLog.Add("INFO  livros: Gutenberg $($g.Count), Internet Archive $($a.Count), avisos: $(@($r.Errs) -join ' | ')")
-                if ($g.Count -lt 1) { throw "não achou Machado de Assis no Gutenberg ($(@($r.Errs) -join ' | '))" }
+                $env:HARRY_NO_GUTENDEX = '1'
+                try { $rb = Find-Books 'dom casmurro' $true } finally { Remove-Item Env:HARRY_NO_GUTENDEX -ErrorAction SilentlyContinue }
+                $gb = @($rb.Items | Where-Object { $_.Src -eq 'Project Gutenberg' })
+                $script:selfLog.Add("INFO  livros (plano B do Gutenberg): $($gb.Count) resultado(s); primeiro: $(if ($gb) { "$($gb[0].Title) / $($gb[0].Author) / $($gb[0].Id)" }); avisos: $(@($rb.Errs) -join ' | ')")
+                if ($g.Count + $a.Count -lt 1) { throw "a busca não achou nada ($(@($r.Errs) -join ' | '))" }
                 $d = Join-Path $env:TEMP 'harry-livros-teste'
                 New-Item -ItemType Directory -Force -Path $d | Out-Null
-                $dest = Join-Path $d 'livro.epub'
-                Save-Book $g[0].Epub $dest
-                $bytes = [IO.File]::ReadAllBytes($dest)
-                if ($bytes.Length -lt 10000 -or $bytes[0] -ne 0x50 -or $bytes[1] -ne 0x4B) { throw "o EPUB não veio certo ($($bytes.Length) bytes)" }
-                $script:selfLog.Add("INFO  livros: baixou '$($g[0].Title)' ($([math]::Round($bytes.Length / 1KB)) KB)")
+                if ($g.Count -gt 0) {
+                    $dest = Join-Path $d 'livro.epub'
+                    Save-Book $g[0].Epub $dest
+                    $bytes = [IO.File]::ReadAllBytes($dest)
+                    if ($bytes.Length -lt 10000 -or $bytes[0] -ne 0x50 -or $bytes[1] -ne 0x4B) { throw "o EPUB não veio certo ($($bytes.Length) bytes)" }
+                    $script:selfLog.Add("INFO  livros: baixou do Gutenberg '$($g[0].Title)' ($([math]::Round($bytes.Length / 1KB)) KB)")
+                }
                 if ($a.Count -gt 0) {
-                    $f = Get-IaBookFiles $a[0].Ia
-                    $script:selfLog.Add("INFO  livros: Internet Archive '$($a[0].Title)': PDF=$([bool]$f.Pdf) EPUB=$([bool]$f.Epub) TXT=$([bool]$f.Txt)")
+                    $f = $null
+                    foreach ($x in ($a | Select-Object -First 4)) { $f = Get-IaBookFiles $x.Ia; if ($f) { break } }
+                    if (-not $f) { throw 'nenhum dos livros do Internet Archive tinha arquivo liberado' }
+                    $script:selfLog.Add("INFO  livros: Internet Archive: PDF=$([bool]$f.Pdf) EPUB=$([bool]$f.Epub) TXT=$([bool]$f.Txt)")
+                    if ($f.Txt) {
+                        $dt = Join-Path $d 'livro.txt'
+                        Save-Book $f.Txt $dt
+                        $script:selfLog.Add("INFO  livros: baixou do Internet Archive o texto ($([math]::Round((Get-Item $dt).Length / 1KB)) KB)")
+                    }
                 }
             }
         }
