@@ -856,15 +856,15 @@ function New-ImagesPdf([string[]]$imgs, [string]$out) {
             $enc.Save($ms)
             $jpg = $ms.ToArray(); $ms.Dispose()
             # Página A4, deitada se a foto for mais larga que alta
-            $W = 595.28; $H = 841.89
-            if ($pw -gt $ph) { $W = 841.89; $H = 595.28 }
+            $pgW = 595.28; $pgH = 841.89
+            if ($pw -gt $ph) { $pgW = 841.89; $pgH = 595.28 }
             $mg = 18
-            $sc = [Math]::Min(($W - 2 * $mg) / $pw, ($H - 2 * $mg) / $ph)
-            $dw = $pw * $sc; $dh = $ph * $sc; $x = ($W - $dw) / 2; $y = ($H - $dh) / 2
+            $sc = [Math]::Min(($pgW - 2 * $mg) / $pw, ($pgH - 2 * $mg) / $ph)
+            $dw = $pw * $sc; $dh = $ph * $sc; $x = ($pgW - $dw) / 2; $y = ($pgH - $dh) / 2
             $pg = 3 + 3 * $i; $ct = $pg + 1; $im = $pg + 2
             $cs = 'q {0} 0 0 {1} {2} {3} cm /Im{4} Do Q' -f $dw.ToString('0.##', $inv), $dh.ToString('0.##', $inv), $x.ToString('0.##', $inv), $y.ToString('0.##', $inv), $i
             $offs[$pg] = $fs.Position
-            & $w ("$pg 0 obj`n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {0} {1}] /Resources << /XObject << /Im$i $im 0 R >> >> /Contents $ct 0 R >>`nendobj`n" -f $W.ToString('0.##', $inv), $H.ToString('0.##', $inv))
+            & $w ("$pg 0 obj`n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {0} {1}] /Resources << /XObject << /Im$i $im 0 R >> >> /Contents $ct 0 R >>`nendobj`n" -f $pgW.ToString('0.##', $inv), $pgH.ToString('0.##', $inv))
             $offs[$ct] = $fs.Position
             & $w "$ct 0 obj`n<< /Length $($cs.Length) >>`nstream`n$cs`nendstream`nendobj`n"
             $offs[$im] = $fs.Position
@@ -891,7 +891,7 @@ function Save-PdfThumbs([string]$src, [string]$dir, [int]$width, [scriptblock]$o
     $all = [System.WindowsRuntimeSystemExtensions].GetMethods()
     $opM = @($all | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
     $actM = @($all | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncAction' })[0]
-    $await = { param($op, [type]$t) $task = $opM.MakeGenericMethod($t).Invoke($null, @($op)); if (-not $task.Wait(60000)) { throw 'demorou demais' }; $task.Result }
+    $await = { param($op, [type]$t) $task = $opM.MakeGenericMethod($t).Invoke($null, @($op)); $ok = $false; try { $ok = $task.Wait(60000) } catch { throw ('leitor de PDF do Windows: ' + $task.Exception.GetBaseException().Message) }; if (-not $ok) { throw 'demorou demais' }; $task.Result }
     $file = & $await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($src)) ([Windows.Storage.StorageFile])
     $doc = & $await ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($file)) ([Windows.Data.Pdf.PdfDocument])
     $n = [int]$doc.PageCount
@@ -905,7 +905,8 @@ function Save-PdfThumbs([string]$src, [string]$dir, [int]$width, [scriptblock]$o
             $o = New-Object Windows.Data.Pdf.PdfPageRenderOptions
             $o.DestinationWidth = [uint32]$width
             $t = $actM.Invoke($null, @($page.RenderToStreamAsync($st, $o)))
-            if (-not $t.Wait(60000)) { throw 'demorou demais' }
+            $ok = $false; try { $ok = $t.Wait(60000) } catch { throw ('leitor de PDF do Windows: ' + $t.Exception.GetBaseException().Message) }
+            if (-not $ok) { throw 'demorou demais' }
             $net = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($st.GetInputStreamAt(0))
             $tmp = "$png.part"
             $f = [IO.File]::Create($tmp); $net.CopyTo($f); $f.Dispose(); $net.Dispose(); $st.Dispose(); $page.Dispose()
