@@ -6165,6 +6165,7 @@ if ($SelfTest) {
                 $w = if ($k -eq 2) { 800 } else { 600 }; $h = if ($k -eq 2) { 500 } else { 850 }
                 $dv = New-Object System.Windows.Media.DrawingVisual
                 $dc = $dv.RenderOpen()
+                if ($k -ne 3) { $dc.DrawRectangle([System.Windows.Media.Brushes]::White, $null, (New-Object System.Windows.Rect(0, 0, $w, $h))) }
                 $dc.DrawRectangle((New-Object System.Windows.Media.SolidColorBrush ([System.Windows.Media.Color]::FromRgb(108, 77, 246))), $null, (New-Object System.Windows.Rect(40, 40, ($w - 80), ($h - 80))))
                 $ft = New-Object System.Windows.Media.FormattedText("Página $k", [Globalization.CultureInfo]::InvariantCulture, [System.Windows.FlowDirection]::LeftToRight, (New-Object System.Windows.Media.Typeface 'Segoe UI'), 80, [System.Windows.Media.Brushes]::White)
                 $dc.DrawText($ft, (New-Object System.Windows.Point(80, 120)))
@@ -6193,8 +6194,10 @@ if ($SelfTest) {
             $e = Join-Path $d 'e.pdf'
             [void](Invoke-PdfOp 'pages' @($a) $e @{ Order = '3,1'; Rot = @('90:1') })
             if ((Get-PdfPageCount $e) -ne 2) { throw 'editar não deu 2 páginas' }
-            $js = Invoke-Qpdf @('--json', '--json-key=pages', $e)
-            if ($js -notmatch '"rotate"\s*:\s*90') { $script:selfLog.Add("INFO  pdf: giro não apareceu no json") }
+            $eth = Join-Path $d 'e-thumbs'
+            [void](Save-PdfThumbs $e $eth 200 { param($i, $n, $png) })
+            $rd = [IO.File]::OpenRead((Join-Path $eth 'p0001.png')); $fr = [System.Windows.Media.Imaging.BitmapFrame]::Create($rd, 'None', 'OnLoad'); $rd.Dispose()
+            if ($fr.PixelWidth -le $fr.PixelHeight) { throw "a página girada não ficou deitada ($($fr.PixelWidth)x$($fr.PixelHeight))" }
             $l = Join-Path $d 'l.pdf'
             [void](Invoke-PdfOp 'lock' @($a) $l @{ Pw = 'abc123' })
             $bloq = $false; try { [void](Get-PdfPageCount $l) } catch { $bloq = $true }
