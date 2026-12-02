@@ -58,6 +58,15 @@ public class HarryItem : INotifyPropertyChanged {
     public event PropertyChangedEventHandler PropertyChanged;
     void N(string p) { var h = PropertyChanged; if (h != null) h(this, new PropertyChangedEventArgs(p)); }
 }
+public class HarryPage : INotifyPropertyChanged {
+    string _thumb; int _rot;
+    public int N { get; set; }
+    public string Label { get { return "Página " + N; } }
+    public string Thumb { get { return _thumb; } set { _thumb = value; F("Thumb"); } }
+    public int Rot { get { return _rot; } set { _rot = value; F("Rot"); } }
+    public event PropertyChangedEventHandler PropertyChanged;
+    void F(string p) { var h = PropertyChanged; if (h != null) h(this, new PropertyChangedEventArgs(p)); }
+}
 public class HarryPick : INotifyPropertyChanged {
     bool _on = true;
     public int Index { get; set; }
@@ -295,6 +304,32 @@ try {
       <Setter Property="Foreground" Value="{DynamicResource SecFgBrush}"/>
       <Setter Property="Padding" Value="14,8"/>
     </Style>
+    <Style x:Key="TabChip" TargetType="RadioButton">
+      <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
+      <Setter Property="Margin" Value="0,0,8,8"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="b" Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource OptBrBrush}" BorderThickness="1" CornerRadius="10" Padding="14,9">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock x:Name="ico" Text="{TemplateBinding Tag}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Margin="0,0,8,0" VerticalAlignment="Center" Foreground="{DynamicResource SecFgBrush}"/>
+                <ContentPresenter VerticalAlignment="Center"/>
+              </StackPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource AccHoverBrush}"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="b" Property="Background" Value="{DynamicResource AccBrush}"/>
+                <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource AccBrush}"/>
+                <Setter TargetName="ico" Property="Foreground" Value="White"/>
+                <Setter Property="Foreground" Value="White"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style x:Key="NavBtn" TargetType="RadioButton">
       <Setter Property="Foreground" Value="#C9C4E3"/>
       <Setter Property="Cursor" Value="Hand"/>
@@ -422,6 +457,7 @@ try {
           <RadioButton x:Name="NavMovies" Style="{StaticResource NavBtn}" Tag="&#xE8B2;" Content="Filmes e séries livres"/>
           <RadioButton x:Name="NavChannels" Style="{StaticResource NavBtn}" Tag="&#xE93E;" Content="Canais seguidos"/>
           <RadioButton x:Name="NavSend" Style="{StaticResource NavBtn}" Tag="&#xE898;" Content="Enviar arquivos"/>
+          <RadioButton x:Name="NavPdf" Style="{StaticResource NavBtn}" Tag="&#xEA90;" Content="Ferramentas de PDF"/>
           <RadioButton x:Name="NavWatch" Style="{StaticResource NavBtn}" Tag="&#xE7F4;" Content="Onde assistir"/>
           <RadioButton x:Name="NavHistory" Style="{StaticResource NavBtn}" Tag="&#xE81C;" Content="Histórico"/>
           <RadioButton x:Name="NavTutorials" Style="{StaticResource NavBtn}" Tag="&#xE768;" Content="Tutoriais"/>
@@ -812,6 +848,155 @@ try {
                 <Button x:Name="SendHOpenBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE774;" Content="Abrir" Margin="0,0,8,0"/>
                 <Button x:Name="SendHRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Remover da lista"/>
               </WrapPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- ===================== Painel: PDF ===================== -->
+      <ScrollViewer x:Name="PanelPdf" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+        <StackPanel x:Name="PdfDrop" Margin="30,26,30,24" AllowDrop="True" Background="Transparent">
+          <TextBlock Text="Ferramentas de PDF" Style="{StaticResource H1}"/>
+          <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,16" TextWrapping="Wrap" Text="Junte, separe e edite PDFs. Tudo é feito aqui no seu computador: nenhum arquivo vai para a internet."/>
+          <WrapPanel>
+            <RadioButton x:Name="PdfModeMerge" Style="{StaticResource TabChip}" Tag="&#xEA86;" Content="Juntar" IsChecked="True"/>
+            <RadioButton x:Name="PdfModeSplit" Style="{StaticResource TabChip}" Tag="&#xE8C6;" Content="Separar"/>
+            <RadioButton x:Name="PdfModeEdit" Style="{StaticResource TabChip}" Tag="&#xE7C3;" Content="Editar páginas"/>
+            <RadioButton x:Name="PdfModeImg" Style="{StaticResource TabChip}" Tag="&#xEB9F;" Content="Fotos em PDF"/>
+            <RadioButton x:Name="PdfModeLock" Style="{StaticResource TabChip}" Tag="&#xE72E;" Content="Senha"/>
+          </WrapPanel>
+
+          <!-- Juntar -->
+          <Border x:Name="PdfMerge" Style="{StaticResource Card}" Margin="0,6,0,0">
+            <StackPanel>
+              <TextBlock Text="Junte vários PDFs em um só" Style="{StaticResource Label}"/>
+              <TextBlock Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,0,0,10" Text="Adicione os arquivos (ou arraste para cá) e coloque na ordem que quiser. O primeiro da lista vem primeiro no PDF final."/>
+              <ListBox x:Name="PdfMergeList" Height="150" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}" Background="Transparent" Foreground="{DynamicResource InkBrush}">
+                <ListBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal"><TextBlock Text="&#xEA90;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource SecFgBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding Texto}" VerticalAlignment="Center"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
+              </ListBox>
+              <WrapPanel Margin="0,10,0,0">
+                <Button x:Name="PdfMergeAddBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE710;" Content="Adicionar PDFs" Margin="0,0,8,8"/>
+                <Button x:Name="PdfMergeUpBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE74A;" Content="Subir" Margin="0,0,8,8"/>
+                <Button x:Name="PdfMergeDownBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE74B;" Content="Descer" Margin="0,0,8,8"/>
+                <Button x:Name="PdfMergeRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Remover" Margin="0,0,8,8"/>
+                <Button x:Name="PdfMergeClearBtn" Style="{StaticResource SecondaryBtn}" Content="Limpar" Margin="0,0,8,8"/>
+              </WrapPanel>
+              <Button x:Name="PdfMergeBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xEA86;" Content="Juntar em um PDF" HorizontalAlignment="Left" Margin="0,6,0,0"/>
+            </StackPanel>
+          </Border>
+
+          <!-- Separar -->
+          <Border x:Name="PdfSplit" Style="{StaticResource Card}" Margin="0,6,0,0" Visibility="Collapsed">
+            <StackPanel>
+              <TextBlock Text="Separe as páginas de um PDF" Style="{StaticResource Label}"/>
+              <Grid Margin="0,4,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBox x:Name="PdfSplitFile" Style="{StaticResource Input}" IsReadOnly="True"/>
+                <Button x:Name="PdfSplitPickBtn" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Tag="&#xE8E5;" Content="Escolher PDF" Margin="8,0,0,0"/>
+              </Grid>
+              <TextBlock x:Name="PdfSplitInfo" Style="{StaticResource Sub}" Margin="0,6,0,12" Text="Nenhum PDF escolhido."/>
+              <RadioButton x:Name="PdfSplitEach" Content="Cada página vira um PDF separado" IsChecked="True" Foreground="{DynamicResource InkBrush}" Margin="0,0,0,8"/>
+              <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                <RadioButton x:Name="PdfSplitEvery" Content="Dividir a cada" VerticalAlignment="Center" Foreground="{DynamicResource InkBrush}"/>
+                <TextBox x:Name="PdfSplitN" Style="{StaticResource Input}" Width="60" Margin="8,0,8,0" Text="2" HorizontalContentAlignment="Center"/>
+                <TextBlock Text="páginas" VerticalAlignment="Center"/>
+              </StackPanel>
+              <StackPanel Orientation="Horizontal">
+                <RadioButton x:Name="PdfSplitRange" Content="Tirar só estas páginas:" VerticalAlignment="Center" Foreground="{DynamicResource InkBrush}"/>
+                <TextBox x:Name="PdfSplitPages" Style="{StaticResource Input}" Width="180" Margin="8,0,8,0"/>
+                <TextBlock Text="ex.: 1-3, 5, 8" Style="{StaticResource Sub}" VerticalAlignment="Center"/>
+              </StackPanel>
+              <Button x:Name="PdfSplitBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE8C6;" Content="Separar" HorizontalAlignment="Left" Margin="0,16,0,0"/>
+            </StackPanel>
+          </Border>
+
+          <!-- Editar páginas -->
+          <Border x:Name="PdfEdit" Style="{StaticResource Card}" Margin="0,6,0,0" Visibility="Collapsed">
+            <StackPanel>
+              <TextBlock Text="Gire, mude de ordem ou apague páginas" Style="{StaticResource Label}"/>
+              <Grid Margin="0,4,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBox x:Name="PdfEditFile" Style="{StaticResource Input}" IsReadOnly="True"/>
+                <Button x:Name="PdfEditPickBtn" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Tag="&#xE8E5;" Content="Escolher PDF" Margin="8,0,0,0"/>
+              </Grid>
+              <TextBlock x:Name="PdfEditInfo" Style="{StaticResource Sub}" Margin="0,6,0,8" TextWrapping="Wrap" Text="Escolha um PDF. Clique nas páginas para selecionar (Ctrl ou Shift para várias)."/>
+              <ListBox x:Name="PdfPages" Height="330" SelectionMode="Extended" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Foreground="{DynamicResource InkBrush}">
+                <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <StackPanel Width="118" Margin="4">
+                      <Border Height="150" CornerRadius="6" Background="White" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" ClipToBounds="True">
+                        <Grid>
+                          <TextBlock Text="&#xE7C3;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="34" Foreground="#C9C6D6" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          <Image Source="{Binding Thumb}" Stretch="Uniform" Margin="4">
+                            <Image.LayoutTransform><RotateTransform Angle="{Binding Rot}"/></Image.LayoutTransform>
+                          </Image>
+                        </Grid>
+                      </Border>
+                      <TextBlock Text="{Binding Label}" HorizontalAlignment="Center" FontSize="12" Margin="0,4,0,0"/>
+                    </StackPanel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <WrapPanel Margin="0,10,0,0">
+                <Button x:Name="PdfRotLBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE7A7;" Content="Girar para a esquerda" Margin="0,0,8,8"/>
+                <Button x:Name="PdfRotRBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE7A6;" Content="Girar para a direita" Margin="0,0,8,8"/>
+                <Button x:Name="PdfMoveLBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE72B;" Content="Mover para trás" Margin="0,0,8,8"/>
+                <Button x:Name="PdfMoveRBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE72A;" Content="Mover para frente" Margin="0,0,8,8"/>
+                <Button x:Name="PdfDelBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE74D;" Content="Apagar" Margin="0,0,8,8"/>
+                <Button x:Name="PdfResetBtn" Style="{StaticResource SecondaryBtn}" Content="Desfazer tudo" Margin="0,0,8,8"/>
+              </WrapPanel>
+              <Button x:Name="PdfEditSaveBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE74E;" Content="Salvar PDF editado" HorizontalAlignment="Left" Margin="0,6,0,0"/>
+            </StackPanel>
+          </Border>
+
+          <!-- Fotos em PDF -->
+          <Border x:Name="PdfImg" Style="{StaticResource Card}" Margin="0,6,0,0" Visibility="Collapsed">
+            <StackPanel>
+              <TextBlock Text="Transforme fotos em um PDF" Style="{StaticResource Label}"/>
+              <TextBlock Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,0,0,10" Text="Ótimo para documentos fotografados com o celular. Cada foto vira uma página A4, na ordem da lista."/>
+              <ListBox x:Name="PdfImgList" Height="150" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}" Background="Transparent" Foreground="{DynamicResource InkBrush}">
+                <ListBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal"><TextBlock Text="&#xEB9F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource SecFgBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding Texto}" VerticalAlignment="Center"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
+              </ListBox>
+              <WrapPanel Margin="0,10,0,0">
+                <Button x:Name="PdfImgAddBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE710;" Content="Adicionar fotos" Margin="0,0,8,8"/>
+                <Button x:Name="PdfImgUpBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE74A;" Content="Subir" Margin="0,0,8,8"/>
+                <Button x:Name="PdfImgDownBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE74B;" Content="Descer" Margin="0,0,8,8"/>
+                <Button x:Name="PdfImgRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Remover" Margin="0,0,8,8"/>
+                <Button x:Name="PdfImgClearBtn" Style="{StaticResource SecondaryBtn}" Content="Limpar" Margin="0,0,8,8"/>
+              </WrapPanel>
+              <Button x:Name="PdfImgBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xEA90;" Content="Criar PDF" HorizontalAlignment="Left" Margin="0,6,0,0"/>
+            </StackPanel>
+          </Border>
+
+          <!-- Senha -->
+          <Border x:Name="PdfLock" Style="{StaticResource Card}" Margin="0,6,0,0" Visibility="Collapsed">
+            <StackPanel>
+              <TextBlock Text="Coloque ou tire a senha de um PDF" Style="{StaticResource Label}"/>
+              <Grid Margin="0,4,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBox x:Name="PdfLockFile" Style="{StaticResource Input}" IsReadOnly="True"/>
+                <Button x:Name="PdfLockPickBtn" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Tag="&#xE8E5;" Content="Escolher PDF" Margin="8,0,0,0"/>
+              </Grid>
+              <TextBlock Text="Senha" Style="{StaticResource Label}" Margin="0,14,0,6"/>
+              <TextBox x:Name="PdfLockPw" Style="{StaticResource Input}" Width="320" HorizontalAlignment="Left"/>
+              <TextBlock Style="{StaticResource Sub}" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap" Text="Para tirar a senha, digite a senha atual do PDF. Guarde bem a senha que colocar: sem ela, o PDF não abre."/>
+              <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                <Button x:Name="PdfLockBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE72E;" Content="Colocar senha"/>
+                <Button x:Name="PdfUnlockBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE785;" Content="Tirar senha" Margin="8,0,0,0"/>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <!-- Resultado -->
+          <Border x:Name="PdfResult" Style="{StaticResource Card}" Margin="0,14,0,0" Visibility="Collapsed">
+            <StackPanel>
+              <ProgressBar x:Name="PdfProgress" Height="6" Margin="0,0,0,10" IsIndeterminate="True" Foreground="{DynamicResource AccBrush}" Background="{DynamicResource TrackBrush}" BorderThickness="0"/>
+              <TextBlock x:Name="PdfStatus" TextWrapping="Wrap" FontWeight="SemiBold"/>
+              <StackPanel x:Name="PdfDoneBtns" Orientation="Horizontal" Margin="0,12,0,0" Visibility="Collapsed">
+                <Button x:Name="PdfOpenBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE8E5;" Content="Abrir PDF"/>
+                <Button x:Name="PdfFolderBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE838;" Content="Mostrar na pasta" Margin="8,0,0,0"/>
+              </StackPanel>
             </StackPanel>
           </Border>
         </StackPanel>

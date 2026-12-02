@@ -492,5 +492,212 @@ function Invoke-Spotify([string]$Url, [string]$Out, [string]$Bitrate) {
     foreach ($x in $falhas) { Log "Não encontrada: $x" }
     return ($ok -gt 0)
 }
+
+# ---------- PDF (qpdf + leitor de PDF do próprio Windows) ----------
+function Ensure-Qpdf {
+    $dir = Join-Path $Tools 'qpdf'
+    $exe = Join-Path $dir 'qpdf.exe'
+    if (Test-Path -LiteralPath $exe) { return $exe }
+    Status 'Baixando a ferramenta de PDF (só na primeira vez, cerca de 15 MB)...' -1
+    $url = $null
+    try {
+        $r = Invoke-RestMethod -UseBasicParsing -Uri 'https://api.github.com/repos/qpdf/qpdf/releases/latest' -Headers @{ 'User-Agent' = 'HarryDownloads' }
+        $url = @($r.assets | Where-Object { $_.name -like 'qpdf-*-msvc64.zip' } | ForEach-Object { $_.browser_download_url })[0]
+    } catch {}
+    if (-not $url) { $url = 'https://github.com/qpdf/qpdf/releases/download/v12.4.2/qpdf-12.4.2-msvc64.zip' }
+    New-Item -ItemType Directory -Force -Path $Tools | Out-Null
+    $z = Join-Path $Tools 'qpdf.zip'
+    $tmp = Join-Path $Tools 'qpdf-tmp'
+    Save-Url $url $z
+    if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
+    Expand-Archive -LiteralPath $z -DestinationPath $tmp -Force
+    $bin = Get-ChildItem -LiteralPath $tmp -Recurse -Filter 'qpdf.exe' | Select-Object -First 1
+    if (-not $bin) { throw 'o pacote da ferramenta de PDF veio incompleto' }
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    Copy-Item -Path (Join-Path $bin.DirectoryName '*') -Destination $dir -Recurse -Force
+    Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $z -Force -ErrorAction SilentlyContinue
+    return $exe
+}
+function Invoke-Qpdf([string[]]$a) {
+    $exe = Ensure-Qpdf
+    $psi = New-Object System.Diagnostics.ProcessStartInfo $exe
+    $psi.Arguments = (@($a | ForEach-Object { Quote-Arg $_ }) -join ' ')
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $errTask = $p.StandardError.ReadToEndAsync()
+    $out = $p.StandardOutput.ReadToEnd()
+    $p.WaitForExit()
+    $err = "$($errTask.Result)"
+    # 0 = ok, 3 = ok com avisos (PDF um pouco danificado, mas deu certo)
+    if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3) {
+        if ($err -match 'invalid password|password') { throw 'esse PDF tem senha. Tire a senha dele primeiro, na opção "Senha".' }
+        $linha = @($err -split "`r?`n" | Where-Object { $_.Trim() })[0]
+        if (-not $linha) { $linha = "código $($p.ExitCode)" }
+        throw "a ferramenta de PDF não conseguiu: $linha"
+    }
+    return $out
+}
+function Get-PdfPageCount([string]$f) { return [int]((Invoke-Qpdf @('--show-npages', $f)).Trim()) }
+function Test-PageRange([string]$r) {
+    $r = ($r -replace '\s', '')
+    return ($r -match '^(\d+(-\d+)?)(,\d+(-\d+)?)*$')
+}
+
+# Fotos (JPG, PNG, ...) viram páginas A4 de um PDF, uma foto por página
+function New-ImagesPdf([string[]]$imgs, [string]$out) {
+    Add-Type -AssemblyName PresentationCore, WindowsBase
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    $fs = [IO.File]::Create($out)
+    try {
+        $offs = @{}
+        $w = { param([string]$t) $b = [Text.Encoding]::ASCII.GetBytes($t); $fs.Write($b, 0, $b.Length) }
+        & $w "%PDF-1.4`n"
+        $bin = [byte[]](0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A); $fs.Write($bin, 0, $bin.Length)
+        $n = $imgs.Count
+        $kids = @(0..($n - 1) | ForEach-Object { "$(3 + 3 * $_) 0 R" }) -join ' '
+        $offs[1] = $fs.Position; & $w "1 0 obj`n<< /Type /Catalog /Pages 2 0 R >>`nendobj`n"
+        $offs[2] = $fs.Position; & $w "2 0 obj`n<< /Type /Pages /Kids [$kids] /Count $n >>`nendobj`n"
+        for ($i = 0; $i -lt $n; $i++) {
+            Status "Montando o PDF: imagem $($i + 1) de $n..." -1
+            $rd = [IO.File]::OpenRead($imgs[$i])
+            try { $dec = [System.Windows.Media.Imaging.BitmapDecoder]::Create($rd, [System.Windows.Media.Imaging.BitmapCreateOptions]::IgnoreColorProfile, [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad) } finally { $rd.Dispose() }
+            $src = $dec.Frames[0]
+            # Fotos de celular guardam a posição (deitada/em pé) num campo à parte
+            $ang = 0
+            try { switch ([int]$src.Metadata.GetQuery('/app1/ifd/{ushort=274}')) { 3 { $ang = 180 } 6 { $ang = 90 } 8 { $ang = 270 } } } catch {}
+            $bmp = $src
+            if ($ang) { $bmp = New-Object System.Windows.Media.Imaging.TransformedBitmap($src, (New-Object System.Windows.Media.RotateTransform $ang)) }
+            $pw = $bmp.PixelWidth; $ph = $bmp.PixelHeight
+            # Fundo branco (PNG transparente não fica preto)
+            $dv = New-Object System.Windows.Media.DrawingVisual
+            $dc = $dv.RenderOpen()
+            $rect = New-Object System.Windows.Rect(0, 0, $pw, $ph)
+            $dc.DrawRectangle([System.Windows.Media.Brushes]::White, $null, $rect)
+            $dc.DrawImage($bmp, $rect)
+            $dc.Close()
+            $rtb = New-Object System.Windows.Media.Imaging.RenderTargetBitmap($pw, $ph, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+            $rtb.Render($dv)
+            $rgb = New-Object System.Windows.Media.Imaging.FormatConvertedBitmap($rtb, [System.Windows.Media.PixelFormats]::Bgr24, $null, 0)
+            $enc = New-Object System.Windows.Media.Imaging.JpegBitmapEncoder
+            $enc.QualityLevel = 88
+            $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($rgb))
+            $ms = New-Object IO.MemoryStream
+            $enc.Save($ms)
+            $jpg = $ms.ToArray(); $ms.Dispose()
+            # Página A4, deitada se a foto for mais larga que alta
+            $W = 595.28; $H = 841.89
+            if ($pw -gt $ph) { $W = 841.89; $H = 595.28 }
+            $mg = 18
+            $sc = [Math]::Min(($W - 2 * $mg) / $pw, ($H - 2 * $mg) / $ph)
+            $dw = $pw * $sc; $dh = $ph * $sc; $x = ($W - $dw) / 2; $y = ($H - $dh) / 2
+            $pg = 3 + 3 * $i; $ct = $pg + 1; $im = $pg + 2
+            $cs = 'q {0} 0 0 {1} {2} {3} cm /Im{4} Do Q' -f $dw.ToString('0.##', $inv), $dh.ToString('0.##', $inv), $x.ToString('0.##', $inv), $y.ToString('0.##', $inv), $i
+            $offs[$pg] = $fs.Position
+            & $w ("$pg 0 obj`n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {0} {1}] /Resources << /XObject << /Im$i $im 0 R >> >> /Contents $ct 0 R >>`nendobj`n" -f $W.ToString('0.##', $inv), $H.ToString('0.##', $inv))
+            $offs[$ct] = $fs.Position
+            & $w "$ct 0 obj`n<< /Length $($cs.Length) >>`nstream`n$cs`nendstream`nendobj`n"
+            $offs[$im] = $fs.Position
+            & $w "$im 0 obj`n<< /Type /XObject /Subtype /Image /Width $pw /Height $ph /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length $($jpg.Length) >>`nstream`n"
+            $fs.Write($jpg, 0, $jpg.Length)
+            & $w "`nendstream`nendobj`n"
+        }
+        $total = 3 + 3 * $n
+        $xref = $fs.Position
+        $sb = New-Object Text.StringBuilder
+        [void]$sb.Append("xref`n0 $total`n0000000000 65535 f `n")
+        for ($k = 1; $k -lt $total; $k++) { [void]$sb.Append(("{0:D10} 00000 n `n" -f [long]$offs[$k])) }
+        [void]$sb.Append("trailer`n<< /Size $total /Root 1 0 R >>`nstartxref`n$xref`n%%EOF`n")
+        & $w $sb.ToString()
+    } finally { $fs.Dispose() }
+}
+
+# Miniaturas das páginas, feitas pelo leitor de PDF que já vem no Windows 10/11
+function Save-PdfThumbs([string]$src, [string]$dir, [int]$width, [scriptblock]$onPage) {
+    Add-Type -AssemblyName System.Runtime.WindowsRuntime
+    $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
+    $null = [Windows.Data.Pdf.PdfDocument, Windows.Data.Pdf, ContentType = WindowsRuntime]
+    $null = [Windows.Storage.Streams.InMemoryRandomAccessStream, Windows.Storage.Streams, ContentType = WindowsRuntime]
+    $all = [System.WindowsRuntimeSystemExtensions].GetMethods()
+    $opM = @($all | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+    $actM = @($all | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncAction' })[0]
+    $await = { param($op, [type]$t) $task = $opM.MakeGenericMethod($t).Invoke($null, @($op)); if (-not $task.Wait(60000)) { throw 'demorou demais' }; $task.Result }
+    $file = & $await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($src)) ([Windows.Storage.StorageFile])
+    $doc = & $await ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($file)) ([Windows.Data.Pdf.PdfDocument])
+    $n = [int]$doc.PageCount
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    & $onPage 0 $n $null
+    for ($i = 0; $i -lt $n; $i++) {
+        $png = Join-Path $dir ("p{0:D4}.png" -f ($i + 1))
+        if (-not (Test-Path -LiteralPath $png)) {
+            $page = $doc.GetPage([uint32]$i)
+            $st = New-Object Windows.Storage.Streams.InMemoryRandomAccessStream
+            $o = New-Object Windows.Data.Pdf.PdfPageRenderOptions
+            $o.DestinationWidth = [uint32]$width
+            $t = $actM.Invoke($null, @($page.RenderToStreamAsync($st, $o)))
+            if (-not $t.Wait(60000)) { throw 'demorou demais' }
+            $net = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($st.GetInputStreamAt(0))
+            $tmp = "$png.part"
+            $f = [IO.File]::Create($tmp); $net.CopyTo($f); $f.Dispose(); $net.Dispose(); $st.Dispose(); $page.Dispose()
+            Move-Item -LiteralPath $tmp -Destination $png -Force
+        }
+        & $onPage ($i + 1) $n $png
+    }
+    return $n
+}
+
+# Faz a tarefa de PDF pedida e devolve os arquivos criados
+function Invoke-PdfOp([string]$Op, [string[]]$Files, [string]$Out, $Opt) {
+    switch ($Op) {
+        'merge' {
+            Status 'Juntando os PDFs...' -1
+            Invoke-Qpdf (@('--empty', '--pages') + $Files + @('--', $Out)) | Out-Null
+            return @($Out)
+        }
+        'split' {
+            New-Item -ItemType Directory -Force -Path $Out | Out-Null
+            $base = [IO.Path]::GetFileNameWithoutExtension($Files[0])
+            Status 'Separando as páginas...' -1
+            if ($Opt.Mode -eq 'range') {
+                $r = ($Opt.Range -replace '\s', '')
+                Invoke-Qpdf @($Files[0], '--pages', '.', $r, '--', (Join-Path $Out "$base (páginas $($r -replace ',', ' e ')).pdf")) | Out-Null
+            } else {
+                $k = if ($Opt.Mode -eq 'each') { 1 } else { [Math]::Max(1, [int]$Opt.Every) }
+                Invoke-Qpdf @("--split-pages=$k", $Files[0], (Join-Path $Out "$base - página %d.pdf")) | Out-Null
+            }
+            return @(Get-ChildItem -LiteralPath $Out -Filter '*.pdf' | Sort-Object Name | ForEach-Object { $_.FullName })
+        }
+        'pages' {
+            Status 'Salvando o PDF editado...' -1
+            $tmp = Join-Path ([IO.Path]::GetTempPath()) ("harry-pdf-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.pdf')
+            Invoke-Qpdf @($Files[0], '--pages', '.', $Opt.Order, '--', $tmp) | Out-Null
+            $rot = @($Opt.Rot | Where-Object { $_ })
+            if ($rot.Count -gt 0) {
+                Invoke-Qpdf (@($tmp) + @($rot | ForEach-Object { "--rotate=+$_" }) + @($Out)) | Out-Null
+                Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+            } else { Move-Item -LiteralPath $tmp -Destination $Out -Force }
+            return @($Out)
+        }
+        'lock' {
+            Status 'Colocando a senha...' -1
+            Invoke-Qpdf @('--encrypt', $Opt.Pw, $Opt.Pw, '256', '--', $Files[0], $Out) | Out-Null
+            return @($Out)
+        }
+        'unlock' {
+            Status 'Tirando a senha...' -1
+            try { Invoke-Qpdf @("--password=$($Opt.Pw)", '--decrypt', $Files[0], $Out) | Out-Null }
+            catch { if ("$_" -match 'senha') { throw 'a senha não confere. Confira maiúsculas e minúsculas.' } else { throw } }
+            return @($Out)
+        }
+        'images' {
+            New-ImagesPdf $Files $Out
+            return @($Out)
+        }
+    }
+    throw "tarefa de PDF desconhecida: $Op"
+}
 '@
 

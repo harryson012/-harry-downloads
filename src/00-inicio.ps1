@@ -11,9 +11,14 @@ param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest)
 $script:t0 = [Diagnostics.Stopwatch]::StartNew()
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.11.1'
+$AppVersion = '1.12.0'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.12.0' = @(
+        'Nova aba Ferramentas de PDF: junte vários PDFs em um, separe páginas e transforme fotos em PDF.',
+        'Edite as páginas vendo as miniaturas: gire, mude de ordem ou apague.',
+        'Coloque ou tire a senha de um PDF. Tudo é feito no seu computador, sem enviar nada para a internet.'
+    )
     '1.11.1' = @(
         'Os emojis que restavam viraram ícones nítidos: botões, listas de escolha, boas-vindas e novidades.',
         'A lista de arquivos para enviar mostra ícones de pasta e de arquivo no mesmo estilo.'

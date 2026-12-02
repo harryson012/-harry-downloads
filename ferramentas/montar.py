@@ -32,6 +32,7 @@ PARTES = [
     ('11-relogio-e-canais.ps1', '# ---------- Sair de verdade ----------'),
     ('12-historico-player-config.ps1', '# ---------- Histórico: busca, filtro e player ----------'),
     ('13-enviar-canva.ps1', '# ---------- Enviar arquivos ----------'),
+    ('13b-pdf.ps1', '# ---------- Ferramentas de PDF ----------'),
     ('14-backup-e-novidades.ps1', '# ---------- Backup ----------'),
     ('15-inicio-da-janela.ps1', '# ---------- Início ----------'),
 ]

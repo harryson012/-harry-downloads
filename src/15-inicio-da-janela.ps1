@@ -61,7 +61,7 @@ if ($SelfTest) {
     $selfTimer.Interval = [TimeSpan]::FromSeconds(4)
     $selfTimer.Add_Tick({
         $selfTimer.Stop()
-        Self-Step 'menu' { foreach ($n in @('NavChannels', 'NavMovies', 'NavWatch', 'NavHistory', 'NavTutorials', 'NavSettings', 'NavDownload')) { $ui[$n].IsChecked = $true } }
+        Self-Step 'menu' { foreach ($n in @('NavPdf', 'NavChannels', 'NavMovies', 'NavWatch', 'NavHistory', 'NavTutorials', 'NavSettings', 'NavDownload')) { $ui[$n].IsChecked = $true } }
         Self-Step 'cores e temas' { foreach ($t in @('light', 'dark')) { $script:Cfg.Theme = $t; foreach ($k in $Accents.Keys) { $script:Cfg.Accent = $k; Apply-Theme } }; $script:Cfg.Theme = 'auto'; $script:Cfg.Accent = 'roxo'; Apply-Theme }
         Self-Step 'caixa de cor' { if ($ui.AccentBox.Items.Count -ne 6) { throw 'faltam cores' }; if (-not $ui.AccentBox.Items[1].Cor) { throw 'cor sem valor' }; $ui.AccentBox.SelectedIndex = 2; $ui.AccentBox.SelectedIndex = 0 }
         Self-Step 'downloads ao mesmo tempo' { $ui.ParallelBox.SelectedIndex = 2; $ui.ParallelBox.SelectedIndex = 1 }
@@ -136,6 +136,87 @@ if ($SelfTest) {
             [void]$script:sentList.Remove($script:lastSent); Save-Sent
             $ui.SendClearBtn.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent)))
         }
+        Self-Step 'pdf: fotos em PDF, juntar, separar, editar e senha' {
+            $ui.NavPdf.IsChecked = $true
+            $d = Join-Path $env:TEMP 'harry-pdf-teste'
+            if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force }
+            New-Item -ItemType Directory -Force -Path $d | Out-Null
+            $imgs = @()
+            foreach ($k in 1..3) {
+                $w = if ($k -eq 2) { 800 } else { 600 }; $h = if ($k -eq 2) { 500 } else { 850 }
+                $dv = New-Object System.Windows.Media.DrawingVisual
+                $dc = $dv.RenderOpen()
+                $dc.DrawRectangle((New-Object System.Windows.Media.SolidColorBrush ([System.Windows.Media.Color]::FromRgb(108, 77, 246))), $null, (New-Object System.Windows.Rect(40, 40, ($w - 80), ($h - 80))))
+                $ft = New-Object System.Windows.Media.FormattedText("Página $k", [Globalization.CultureInfo]::InvariantCulture, [System.Windows.FlowDirection]::LeftToRight, (New-Object System.Windows.Media.Typeface 'Segoe UI'), 80, [System.Windows.Media.Brushes]::White)
+                $dc.DrawText($ft, (New-Object System.Windows.Point(80, 120)))
+                $dc.Close()
+                $rtb = New-Object System.Windows.Media.Imaging.RenderTargetBitmap($w, $h, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+                $rtb.Render($dv)
+                $enc = if ($k -eq 3) { New-Object System.Windows.Media.Imaging.PngBitmapEncoder } else { New-Object System.Windows.Media.Imaging.JpegBitmapEncoder }
+                $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($rtb))
+                $f = Join-Path $d ("foto$k" + $(if ($k -eq 3) { '.png' } else { '.jpg' }))
+                $fs = [IO.File]::Create($f); $enc.Save($fs); $fs.Dispose()
+                $imgs += $f
+            }
+            $a = Join-Path $d 'a.pdf'
+            [void](Invoke-PdfOp 'images' $imgs $a @{})
+            if ((Get-PdfPageCount $a) -ne 3) { throw 'fotos em PDF não deu 3 páginas' }
+            [void](Invoke-Qpdf @('--check', $a))
+            $b = Join-Path $d 'b.pdf'
+            [void](Invoke-PdfOp 'merge' @($a, $a) $b @{})
+            if ((Get-PdfPageCount $b) -ne 6) { throw 'juntar não deu 6 páginas' }
+            $sp = @(Invoke-PdfOp 'split' @($b) (Join-Path $d 'sep') @{ Mode = 'each' })
+            if ($sp.Count -ne 6) { throw "separar deu $($sp.Count) arquivos" }
+            $sp3 = @(Invoke-PdfOp 'split' @($b) (Join-Path $d 'sep3') @{ Mode = 'every'; Every = 4 })
+            if ($sp3.Count -ne 2) { throw "dividir a cada 4 deu $($sp3.Count) arquivos" }
+            $sp2 = @(Invoke-PdfOp 'split' @($b) (Join-Path $d 'sep2') @{ Mode = 'range'; Range = '2-3, 5' })
+            if ($sp2.Count -ne 1 -or (Get-PdfPageCount $sp2[0]) -ne 3) { throw 'tirar páginas deu errado' }
+            $e = Join-Path $d 'e.pdf'
+            [void](Invoke-PdfOp 'pages' @($a) $e @{ Order = '3,1'; Rot = @('90:1') })
+            if ((Get-PdfPageCount $e) -ne 2) { throw 'editar não deu 2 páginas' }
+            $js = Invoke-Qpdf @('--json', '--json-key=pages', $e)
+            if ($js -notmatch '"rotate"\s*:\s*90') { $script:selfLog.Add("INFO  pdf: giro não apareceu no json") }
+            $l = Join-Path $d 'l.pdf'
+            [void](Invoke-PdfOp 'lock' @($a) $l @{ Pw = 'abc123' })
+            $bloq = $false; try { [void](Get-PdfPageCount $l) } catch { $bloq = $true }
+            if (-not $bloq) { throw 'a senha não protegeu o PDF' }
+            $aceitou = $true; try { [void](Invoke-PdfOp 'unlock' @($l) (Join-Path $d 'x.pdf') @{ Pw = 'errada' }) } catch { $aceitou = $false }
+            if ($aceitou) { throw 'aceitou a senha errada' }
+            $u = Join-Path $d 'u.pdf'
+            [void](Invoke-PdfOp 'unlock' @($l) $u @{ Pw = 'abc123' })
+            if ((Get-PdfPageCount $u) -ne 3) { throw 'tirar a senha falhou' }
+            $script:selfLog.Add("INFO  pdf: 3 fotos viraram $([math]::Round((Get-Item $a).Length / 1KB)) KB")
+        }
+        Self-Step 'pdf: miniaturas (leitor do Windows)' {
+            $th = Join-Path $env:TEMP 'harry-pdf-teste\thumbs'
+            $n = Save-PdfThumbs (Join-Path $env:TEMP 'harry-pdf-teste\b.pdf') $th 220 { param($i, $n, $png) }
+            if ($n -ne 6 -or @(Get-ChildItem -LiteralPath $th -Filter *.png).Count -ne 6) { throw 'miniaturas incompletas' }
+        }
+        Self-Step 'pdf: tela de edição' {
+            $clique = { param($b) $ui[$b].RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent))) }
+            $ui.PdfModeEdit.IsChecked = $true
+            $script:pdfEditSrc = Join-Path $env:TEMP 'harry-pdf-teste\b.pdf'; $ui.PdfEditFile.Text = $script:pdfEditSrc
+            $script:pdfSeq++; $script:pdfThumbs = @{}
+            Handle-Msg @{ T = 'pdfpages'; Seq = $script:pdfSeq; Ok = $true; Count = 6; Src = $script:pdfEditSrc }
+            $th = Join-Path $env:TEMP 'harry-pdf-teste\thumbs'
+            foreach ($i in 1..6) { $png = Join-Path $th ('p{0:D4}.png' -f $i); if (Test-Path -LiteralPath $png) { Handle-Msg @{ T = 'pdfthumb'; Seq = $script:pdfSeq; I = $i; File = $png } } }
+            if ($script:pdfPages.Count -ne 6) { throw 'as páginas não apareceram' }
+            $ui.PdfPages.SelectedIndex = 2
+            & $clique 'PdfRotRBtn'
+            if ($script:pdfPages[2].Rot -ne 90) { throw 'girar não funcionou' }
+            & $clique 'PdfMoveLBtn'
+            if ($script:pdfPages[1].N -ne 3) { throw 'mover não funcionou' }
+            $o = Get-PdfEditOpt
+            if ($o.Order -ne '1,3,2,4,5,6' -or @($o.Rot)[0] -ne '90:2') { throw "opções erradas: $($o.Order) / $($o.Rot)" }
+            $ui.PdfPages.SelectedIndex = 5
+            & $clique 'PdfDelBtn'
+            if ($script:pdfPages.Count -ne 5) { throw 'apagar não funcionou' }
+            & $clique 'PdfResetBtn'
+            if ($script:pdfPages.Count -ne 6) { throw 'desfazer não funcionou' }
+            $ui.PdfPages.SelectedIndex = 1
+            Handle-PdfDone @{ T = 'pdfdone'; Ok = $true; Op = 'pages'; Out = (Join-Path $env:TEMP 'harry-pdf-teste\e.pdf'); Files = @() }
+            foreach ($mo in @('PdfModeMerge', 'PdfModeSplit', 'PdfModeImg', 'PdfModeLock', 'PdfModeEdit')) { $ui[$mo].IsChecked = $true }
+        }
         Self-Step 'canva' {
             $f = Join-Path $env:TEMP 'harry-canva-teste.mp3'
             [IO.File]::WriteAllBytes($f, [byte[]](1..20))
@@ -209,7 +290,7 @@ if ($SelfTest) {
         Self-Step 'fotos da tela' {
             $dir = Join-Path $env:TEMP 'harry-capturas'
             New-Item -ItemType Directory -Force -Path $dir | Out-Null
-            $paineis = @(@('NavDownload', '1-baixar'), @('NavMovies', '2-filmes'), @('NavChannels', '3-canais'), @('NavSend', '4-enviar'), @('NavWatch', '5-onde-assistir'), @('NavHistory', '6-historico'), @('NavTutorials', '7-tutoriais'), @('NavSettings', '8-configuracoes'), @('NavOwner', '9-painel-do-dono'))
+            $paineis = @(@('NavDownload', '1-baixar'), @('NavMovies', '2-filmes'), @('NavChannels', '3-canais'), @('NavSend', '4-enviar'), @('NavPdf', '4b-pdf'), @('NavWatch', '5-onde-assistir'), @('NavHistory', '6-historico'), @('NavTutorials', '7-tutoriais'), @('NavSettings', '8-configuracoes'), @('NavOwner', '9-painel-do-dono'))
             $ui.NavOwner.Visibility = 'Visible'
             Handle-OwnerStats @{ T = 'own'; Ok = $true; Lista = @(@{ Versao = 'v1.10.0'; Data = '2026-12-01T10:00:00Z'; Zip = 14; Exe = 6 }, @{ Versao = 'v1.9.0'; Data = '2026-12-01T09:00:00Z'; Zip = 22; Exe = 9 }, @{ Versao = 'v1.8.5'; Data = '2026-11-30T10:00:00Z'; Zip = 19; Exe = 4 }) }
             try { $ui.OwnList.SelectedIndex = 1 } catch {}

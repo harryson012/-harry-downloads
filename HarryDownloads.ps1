@@ -11,9 +11,14 @@ param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest)
 $script:t0 = [Diagnostics.Stopwatch]::StartNew()
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.11.1'
+$AppVersion = '1.12.0'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.12.0' = @(
+        'Nova aba Ferramentas de PDF: junte vários PDFs em um, separe páginas e transforme fotos em PDF.',
+        'Edite as páginas vendo as miniaturas: gire, mude de ordem ou apague.',
+        'Coloque ou tire a senha de um PDF. Tudo é feito no seu computador, sem enviar nada para a internet.'
+    )
     '1.11.1' = @(
         'Os emojis que restavam viraram ícones nítidos: botões, listas de escolha, boas-vindas e novidades.',
         'A lista de arquivos para enviar mostra ícones de pasta e de arquivo no mesmo estilo.'
@@ -753,6 +758,213 @@ function Invoke-Spotify([string]$Url, [string]$Out, [string]$Bitrate) {
     Log "Baixadas: $ok de $total"
     foreach ($x in $falhas) { Log "Não encontrada: $x" }
     return ($ok -gt 0)
+}
+
+# ---------- PDF (qpdf + leitor de PDF do próprio Windows) ----------
+function Ensure-Qpdf {
+    $dir = Join-Path $Tools 'qpdf'
+    $exe = Join-Path $dir 'qpdf.exe'
+    if (Test-Path -LiteralPath $exe) { return $exe }
+    Status 'Baixando a ferramenta de PDF (só na primeira vez, cerca de 15 MB)...' -1
+    $url = $null
+    try {
+        $r = Invoke-RestMethod -UseBasicParsing -Uri 'https://api.github.com/repos/qpdf/qpdf/releases/latest' -Headers @{ 'User-Agent' = 'HarryDownloads' }
+        $url = @($r.assets | Where-Object { $_.name -like 'qpdf-*-msvc64.zip' } | ForEach-Object { $_.browser_download_url })[0]
+    } catch {}
+    if (-not $url) { $url = 'https://github.com/qpdf/qpdf/releases/download/v12.4.2/qpdf-12.4.2-msvc64.zip' }
+    New-Item -ItemType Directory -Force -Path $Tools | Out-Null
+    $z = Join-Path $Tools 'qpdf.zip'
+    $tmp = Join-Path $Tools 'qpdf-tmp'
+    Save-Url $url $z
+    if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
+    Expand-Archive -LiteralPath $z -DestinationPath $tmp -Force
+    $bin = Get-ChildItem -LiteralPath $tmp -Recurse -Filter 'qpdf.exe' | Select-Object -First 1
+    if (-not $bin) { throw 'o pacote da ferramenta de PDF veio incompleto' }
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    Copy-Item -Path (Join-Path $bin.DirectoryName '*') -Destination $dir -Recurse -Force
+    Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $z -Force -ErrorAction SilentlyContinue
+    return $exe
+}
+function Invoke-Qpdf([string[]]$a) {
+    $exe = Ensure-Qpdf
+    $psi = New-Object System.Diagnostics.ProcessStartInfo $exe
+    $psi.Arguments = (@($a | ForEach-Object { Quote-Arg $_ }) -join ' ')
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $errTask = $p.StandardError.ReadToEndAsync()
+    $out = $p.StandardOutput.ReadToEnd()
+    $p.WaitForExit()
+    $err = "$($errTask.Result)"
+    # 0 = ok, 3 = ok com avisos (PDF um pouco danificado, mas deu certo)
+    if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3) {
+        if ($err -match 'invalid password|password') { throw 'esse PDF tem senha. Tire a senha dele primeiro, na opção "Senha".' }
+        $linha = @($err -split "`r?`n" | Where-Object { $_.Trim() })[0]
+        if (-not $linha) { $linha = "código $($p.ExitCode)" }
+        throw "a ferramenta de PDF não conseguiu: $linha"
+    }
+    return $out
+}
+function Get-PdfPageCount([string]$f) { return [int]((Invoke-Qpdf @('--show-npages', $f)).Trim()) }
+function Test-PageRange([string]$r) {
+    $r = ($r -replace '\s', '')
+    return ($r -match '^(\d+(-\d+)?)(,\d+(-\d+)?)*$')
+}
+
+# Fotos (JPG, PNG, ...) viram páginas A4 de um PDF, uma foto por página
+function New-ImagesPdf([string[]]$imgs, [string]$out) {
+    Add-Type -AssemblyName PresentationCore, WindowsBase
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    $fs = [IO.File]::Create($out)
+    try {
+        $offs = @{}
+        $w = { param([string]$t) $b = [Text.Encoding]::ASCII.GetBytes($t); $fs.Write($b, 0, $b.Length) }
+        & $w "%PDF-1.4`n"
+        $bin = [byte[]](0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A); $fs.Write($bin, 0, $bin.Length)
+        $n = $imgs.Count
+        $kids = @(0..($n - 1) | ForEach-Object { "$(3 + 3 * $_) 0 R" }) -join ' '
+        $offs[1] = $fs.Position; & $w "1 0 obj`n<< /Type /Catalog /Pages 2 0 R >>`nendobj`n"
+        $offs[2] = $fs.Position; & $w "2 0 obj`n<< /Type /Pages /Kids [$kids] /Count $n >>`nendobj`n"
+        for ($i = 0; $i -lt $n; $i++) {
+            Status "Montando o PDF: imagem $($i + 1) de $n..." -1
+            $rd = [IO.File]::OpenRead($imgs[$i])
+            try { $dec = [System.Windows.Media.Imaging.BitmapDecoder]::Create($rd, [System.Windows.Media.Imaging.BitmapCreateOptions]::IgnoreColorProfile, [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad) } finally { $rd.Dispose() }
+            $src = $dec.Frames[0]
+            # Fotos de celular guardam a posição (deitada/em pé) num campo à parte
+            $ang = 0
+            try { switch ([int]$src.Metadata.GetQuery('/app1/ifd/{ushort=274}')) { 3 { $ang = 180 } 6 { $ang = 90 } 8 { $ang = 270 } } } catch {}
+            $bmp = $src
+            if ($ang) { $bmp = New-Object System.Windows.Media.Imaging.TransformedBitmap($src, (New-Object System.Windows.Media.RotateTransform $ang)) }
+            $pw = $bmp.PixelWidth; $ph = $bmp.PixelHeight
+            # Fundo branco (PNG transparente não fica preto)
+            $dv = New-Object System.Windows.Media.DrawingVisual
+            $dc = $dv.RenderOpen()
+            $rect = New-Object System.Windows.Rect(0, 0, $pw, $ph)
+            $dc.DrawRectangle([System.Windows.Media.Brushes]::White, $null, $rect)
+            $dc.DrawImage($bmp, $rect)
+            $dc.Close()
+            $rtb = New-Object System.Windows.Media.Imaging.RenderTargetBitmap($pw, $ph, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+            $rtb.Render($dv)
+            $rgb = New-Object System.Windows.Media.Imaging.FormatConvertedBitmap($rtb, [System.Windows.Media.PixelFormats]::Bgr24, $null, 0)
+            $enc = New-Object System.Windows.Media.Imaging.JpegBitmapEncoder
+            $enc.QualityLevel = 88
+            $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($rgb))
+            $ms = New-Object IO.MemoryStream
+            $enc.Save($ms)
+            $jpg = $ms.ToArray(); $ms.Dispose()
+            # Página A4, deitada se a foto for mais larga que alta
+            $W = 595.28; $H = 841.89
+            if ($pw -gt $ph) { $W = 841.89; $H = 595.28 }
+            $mg = 18
+            $sc = [Math]::Min(($W - 2 * $mg) / $pw, ($H - 2 * $mg) / $ph)
+            $dw = $pw * $sc; $dh = $ph * $sc; $x = ($W - $dw) / 2; $y = ($H - $dh) / 2
+            $pg = 3 + 3 * $i; $ct = $pg + 1; $im = $pg + 2
+            $cs = 'q {0} 0 0 {1} {2} {3} cm /Im{4} Do Q' -f $dw.ToString('0.##', $inv), $dh.ToString('0.##', $inv), $x.ToString('0.##', $inv), $y.ToString('0.##', $inv), $i
+            $offs[$pg] = $fs.Position
+            & $w ("$pg 0 obj`n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {0} {1}] /Resources << /XObject << /Im$i $im 0 R >> >> /Contents $ct 0 R >>`nendobj`n" -f $W.ToString('0.##', $inv), $H.ToString('0.##', $inv))
+            $offs[$ct] = $fs.Position
+            & $w "$ct 0 obj`n<< /Length $($cs.Length) >>`nstream`n$cs`nendstream`nendobj`n"
+            $offs[$im] = $fs.Position
+            & $w "$im 0 obj`n<< /Type /XObject /Subtype /Image /Width $pw /Height $ph /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length $($jpg.Length) >>`nstream`n"
+            $fs.Write($jpg, 0, $jpg.Length)
+            & $w "`nendstream`nendobj`n"
+        }
+        $total = 3 + 3 * $n
+        $xref = $fs.Position
+        $sb = New-Object Text.StringBuilder
+        [void]$sb.Append("xref`n0 $total`n0000000000 65535 f `n")
+        for ($k = 1; $k -lt $total; $k++) { [void]$sb.Append(("{0:D10} 00000 n `n" -f [long]$offs[$k])) }
+        [void]$sb.Append("trailer`n<< /Size $total /Root 1 0 R >>`nstartxref`n$xref`n%%EOF`n")
+        & $w $sb.ToString()
+    } finally { $fs.Dispose() }
+}
+
+# Miniaturas das páginas, feitas pelo leitor de PDF que já vem no Windows 10/11
+function Save-PdfThumbs([string]$src, [string]$dir, [int]$width, [scriptblock]$onPage) {
+    Add-Type -AssemblyName System.Runtime.WindowsRuntime
+    $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
+    $null = [Windows.Data.Pdf.PdfDocument, Windows.Data.Pdf, ContentType = WindowsRuntime]
+    $null = [Windows.Storage.Streams.InMemoryRandomAccessStream, Windows.Storage.Streams, ContentType = WindowsRuntime]
+    $all = [System.WindowsRuntimeSystemExtensions].GetMethods()
+    $opM = @($all | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+    $actM = @($all | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncAction' })[0]
+    $await = { param($op, [type]$t) $task = $opM.MakeGenericMethod($t).Invoke($null, @($op)); if (-not $task.Wait(60000)) { throw 'demorou demais' }; $task.Result }
+    $file = & $await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($src)) ([Windows.Storage.StorageFile])
+    $doc = & $await ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($file)) ([Windows.Data.Pdf.PdfDocument])
+    $n = [int]$doc.PageCount
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    & $onPage 0 $n $null
+    for ($i = 0; $i -lt $n; $i++) {
+        $png = Join-Path $dir ("p{0:D4}.png" -f ($i + 1))
+        if (-not (Test-Path -LiteralPath $png)) {
+            $page = $doc.GetPage([uint32]$i)
+            $st = New-Object Windows.Storage.Streams.InMemoryRandomAccessStream
+            $o = New-Object Windows.Data.Pdf.PdfPageRenderOptions
+            $o.DestinationWidth = [uint32]$width
+            $t = $actM.Invoke($null, @($page.RenderToStreamAsync($st, $o)))
+            if (-not $t.Wait(60000)) { throw 'demorou demais' }
+            $net = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($st.GetInputStreamAt(0))
+            $tmp = "$png.part"
+            $f = [IO.File]::Create($tmp); $net.CopyTo($f); $f.Dispose(); $net.Dispose(); $st.Dispose(); $page.Dispose()
+            Move-Item -LiteralPath $tmp -Destination $png -Force
+        }
+        & $onPage ($i + 1) $n $png
+    }
+    return $n
+}
+
+# Faz a tarefa de PDF pedida e devolve os arquivos criados
+function Invoke-PdfOp([string]$Op, [string[]]$Files, [string]$Out, $Opt) {
+    switch ($Op) {
+        'merge' {
+            Status 'Juntando os PDFs...' -1
+            Invoke-Qpdf (@('--empty', '--pages') + $Files + @('--', $Out)) | Out-Null
+            return @($Out)
+        }
+        'split' {
+            New-Item -ItemType Directory -Force -Path $Out | Out-Null
+            $base = [IO.Path]::GetFileNameWithoutExtension($Files[0])
+            Status 'Separando as páginas...' -1
+            if ($Opt.Mode -eq 'range') {
+                $r = ($Opt.Range -replace '\s', '')
+                Invoke-Qpdf @($Files[0], '--pages', '.', $r, '--', (Join-Path $Out "$base (páginas $($r -replace ',', ' e ')).pdf")) | Out-Null
+            } else {
+                $k = if ($Opt.Mode -eq 'each') { 1 } else { [Math]::Max(1, [int]$Opt.Every) }
+                Invoke-Qpdf @("--split-pages=$k", $Files[0], (Join-Path $Out "$base - página %d.pdf")) | Out-Null
+            }
+            return @(Get-ChildItem -LiteralPath $Out -Filter '*.pdf' | Sort-Object Name | ForEach-Object { $_.FullName })
+        }
+        'pages' {
+            Status 'Salvando o PDF editado...' -1
+            $tmp = Join-Path ([IO.Path]::GetTempPath()) ("harry-pdf-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.pdf')
+            Invoke-Qpdf @($Files[0], '--pages', '.', $Opt.Order, '--', $tmp) | Out-Null
+            $rot = @($Opt.Rot | Where-Object { $_ })
+            if ($rot.Count -gt 0) {
+                Invoke-Qpdf (@($tmp) + @($rot | ForEach-Object { "--rotate=+$_" }) + @($Out)) | Out-Null
+                Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+            } else { Move-Item -LiteralPath $tmp -Destination $Out -Force }
+            return @($Out)
+        }
+        'lock' {
+            Status 'Colocando a senha...' -1
+            Invoke-Qpdf @('--encrypt', $Opt.Pw, $Opt.Pw, '256', '--', $Files[0], $Out) | Out-Null
+            return @($Out)
+        }
+        'unlock' {
+            Status 'Tirando a senha...' -1
+            try { Invoke-Qpdf @("--password=$($Opt.Pw)", '--decrypt', $Files[0], $Out) | Out-Null }
+            catch { if ("$_" -match 'senha') { throw 'a senha não confere. Confira maiúsculas e minúsculas.' } else { throw } }
+            return @($Out)
+        }
+        'images' {
+            New-ImagesPdf $Files $Out
+            return @($Out)
+        }
+    }
+    throw "tarefa de PDF desconhecida: $Op"
 }
 '@
 
@@ -1577,6 +1789,15 @@ public class HarryItem : INotifyPropertyChanged {
     public event PropertyChangedEventHandler PropertyChanged;
     void N(string p) { var h = PropertyChanged; if (h != null) h(this, new PropertyChangedEventArgs(p)); }
 }
+public class HarryPage : INotifyPropertyChanged {
+    string _thumb; int _rot;
+    public int N { get; set; }
+    public string Label { get { return "Página " + N; } }
+    public string Thumb { get { return _thumb; } set { _thumb = value; F("Thumb"); } }
+    public int Rot { get { return _rot; } set { _rot = value; F("Rot"); } }
+    public event PropertyChangedEventHandler PropertyChanged;
+    void F(string p) { var h = PropertyChanged; if (h != null) h(this, new PropertyChangedEventArgs(p)); }
+}
 public class HarryPick : INotifyPropertyChanged {
     bool _on = true;
     public int Index { get; set; }
@@ -1814,6 +2035,32 @@ try {
       <Setter Property="Foreground" Value="{DynamicResource SecFgBrush}"/>
       <Setter Property="Padding" Value="14,8"/>
     </Style>
+    <Style x:Key="TabChip" TargetType="RadioButton">
+      <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
+      <Setter Property="Margin" Value="0,0,8,8"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="b" Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource OptBrBrush}" BorderThickness="1" CornerRadius="10" Padding="14,9">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock x:Name="ico" Text="{TemplateBinding Tag}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Margin="0,0,8,0" VerticalAlignment="Center" Foreground="{DynamicResource SecFgBrush}"/>
+                <ContentPresenter VerticalAlignment="Center"/>
+              </StackPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource AccHoverBrush}"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="b" Property="Background" Value="{DynamicResource AccBrush}"/>
+                <Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource AccBrush}"/>
+                <Setter TargetName="ico" Property="Foreground" Value="White"/>
+                <Setter Property="Foreground" Value="White"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style x:Key="NavBtn" TargetType="RadioButton">
       <Setter Property="Foreground" Value="#C9C4E3"/>
       <Setter Property="Cursor" Value="Hand"/>
@@ -1941,6 +2188,7 @@ try {
           <RadioButton x:Name="NavMovies" Style="{StaticResource NavBtn}" Tag="&#xE8B2;" Content="Filmes e séries livres"/>
           <RadioButton x:Name="NavChannels" Style="{StaticResource NavBtn}" Tag="&#xE93E;" Content="Canais seguidos"/>
           <RadioButton x:Name="NavSend" Style="{StaticResource NavBtn}" Tag="&#xE898;" Content="Enviar arquivos"/>
+          <RadioButton x:Name="NavPdf" Style="{StaticResource NavBtn}" Tag="&#xEA90;" Content="Ferramentas de PDF"/>
           <RadioButton x:Name="NavWatch" Style="{StaticResource NavBtn}" Tag="&#xE7F4;" Content="Onde assistir"/>
           <RadioButton x:Name="NavHistory" Style="{StaticResource NavBtn}" Tag="&#xE81C;" Content="Histórico"/>
           <RadioButton x:Name="NavTutorials" Style="{StaticResource NavBtn}" Tag="&#xE768;" Content="Tutoriais"/>
@@ -2331,6 +2579,155 @@ try {
                 <Button x:Name="SendHOpenBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE774;" Content="Abrir" Margin="0,0,8,0"/>
                 <Button x:Name="SendHRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Remover da lista"/>
               </WrapPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- ===================== Painel: PDF ===================== -->
+      <ScrollViewer x:Name="PanelPdf" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+        <StackPanel x:Name="PdfDrop" Margin="30,26,30,24" AllowDrop="True" Background="Transparent">
+          <TextBlock Text="Ferramentas de PDF" Style="{StaticResource H1}"/>
+          <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,16" TextWrapping="Wrap" Text="Junte, separe e edite PDFs. Tudo é feito aqui no seu computador: nenhum arquivo vai para a internet."/>
+          <WrapPanel>
+            <RadioButton x:Name="PdfModeMerge" Style="{StaticResource TabChip}" Tag="&#xEA86;" Content="Juntar" IsChecked="True"/>
+            <RadioButton x:Name="PdfModeSplit" Style="{StaticResource TabChip}" Tag="&#xE8C6;" Content="Separar"/>
+            <RadioButton x:Name="PdfModeEdit" Style="{StaticResource TabChip}" Tag="&#xE7C3;" Content="Editar páginas"/>
+            <RadioButton x:Name="PdfModeImg" Style="{StaticResource TabChip}" Tag="&#xEB9F;" Content="Fotos em PDF"/>
+            <RadioButton x:Name="PdfModeLock" Style="{StaticResource TabChip}" Tag="&#xE72E;" Content="Senha"/>
+          </WrapPanel>
+
+          <!-- Juntar -->
+          <Border x:Name="PdfMerge" Style="{StaticResource Card}" Margin="0,6,0,0">
+            <StackPanel>
+              <TextBlock Text="Junte vários PDFs em um só" Style="{StaticResource Label}"/>
+              <TextBlock Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,0,0,10" Text="Adicione os arquivos (ou arraste para cá) e coloque na ordem que quiser. O primeiro da lista vem primeiro no PDF final."/>
+              <ListBox x:Name="PdfMergeList" Height="150" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}" Background="Transparent" Foreground="{DynamicResource InkBrush}">
+                <ListBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal"><TextBlock Text="&#xEA90;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource SecFgBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding Texto}" VerticalAlignment="Center"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
+              </ListBox>
+              <WrapPanel Margin="0,10,0,0">
+                <Button x:Name="PdfMergeAddBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE710;" Content="Adicionar PDFs" Margin="0,0,8,8"/>
+                <Button x:Name="PdfMergeUpBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE74A;" Content="Subir" Margin="0,0,8,8"/>
+                <Button x:Name="PdfMergeDownBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE74B;" Content="Descer" Margin="0,0,8,8"/>
+                <Button x:Name="PdfMergeRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Remover" Margin="0,0,8,8"/>
+                <Button x:Name="PdfMergeClearBtn" Style="{StaticResource SecondaryBtn}" Content="Limpar" Margin="0,0,8,8"/>
+              </WrapPanel>
+              <Button x:Name="PdfMergeBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xEA86;" Content="Juntar em um PDF" HorizontalAlignment="Left" Margin="0,6,0,0"/>
+            </StackPanel>
+          </Border>
+
+          <!-- Separar -->
+          <Border x:Name="PdfSplit" Style="{StaticResource Card}" Margin="0,6,0,0" Visibility="Collapsed">
+            <StackPanel>
+              <TextBlock Text="Separe as páginas de um PDF" Style="{StaticResource Label}"/>
+              <Grid Margin="0,4,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBox x:Name="PdfSplitFile" Style="{StaticResource Input}" IsReadOnly="True"/>
+                <Button x:Name="PdfSplitPickBtn" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Tag="&#xE8E5;" Content="Escolher PDF" Margin="8,0,0,0"/>
+              </Grid>
+              <TextBlock x:Name="PdfSplitInfo" Style="{StaticResource Sub}" Margin="0,6,0,12" Text="Nenhum PDF escolhido."/>
+              <RadioButton x:Name="PdfSplitEach" Content="Cada página vira um PDF separado" IsChecked="True" Foreground="{DynamicResource InkBrush}" Margin="0,0,0,8"/>
+              <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                <RadioButton x:Name="PdfSplitEvery" Content="Dividir a cada" VerticalAlignment="Center" Foreground="{DynamicResource InkBrush}"/>
+                <TextBox x:Name="PdfSplitN" Style="{StaticResource Input}" Width="60" Margin="8,0,8,0" Text="2" HorizontalContentAlignment="Center"/>
+                <TextBlock Text="páginas" VerticalAlignment="Center"/>
+              </StackPanel>
+              <StackPanel Orientation="Horizontal">
+                <RadioButton x:Name="PdfSplitRange" Content="Tirar só estas páginas:" VerticalAlignment="Center" Foreground="{DynamicResource InkBrush}"/>
+                <TextBox x:Name="PdfSplitPages" Style="{StaticResource Input}" Width="180" Margin="8,0,8,0"/>
+                <TextBlock Text="ex.: 1-3, 5, 8" Style="{StaticResource Sub}" VerticalAlignment="Center"/>
+              </StackPanel>
+              <Button x:Name="PdfSplitBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE8C6;" Content="Separar" HorizontalAlignment="Left" Margin="0,16,0,0"/>
+            </StackPanel>
+          </Border>
+
+          <!-- Editar páginas -->
+          <Border x:Name="PdfEdit" Style="{StaticResource Card}" Margin="0,6,0,0" Visibility="Collapsed">
+            <StackPanel>
+              <TextBlock Text="Gire, mude de ordem ou apague páginas" Style="{StaticResource Label}"/>
+              <Grid Margin="0,4,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBox x:Name="PdfEditFile" Style="{StaticResource Input}" IsReadOnly="True"/>
+                <Button x:Name="PdfEditPickBtn" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Tag="&#xE8E5;" Content="Escolher PDF" Margin="8,0,0,0"/>
+              </Grid>
+              <TextBlock x:Name="PdfEditInfo" Style="{StaticResource Sub}" Margin="0,6,0,8" TextWrapping="Wrap" Text="Escolha um PDF. Clique nas páginas para selecionar (Ctrl ou Shift para várias)."/>
+              <ListBox x:Name="PdfPages" Height="330" SelectionMode="Extended" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Foreground="{DynamicResource InkBrush}">
+                <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <StackPanel Width="118" Margin="4">
+                      <Border Height="150" CornerRadius="6" Background="White" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" ClipToBounds="True">
+                        <Grid>
+                          <TextBlock Text="&#xE7C3;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="34" Foreground="#C9C6D6" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          <Image Source="{Binding Thumb}" Stretch="Uniform" Margin="4">
+                            <Image.LayoutTransform><RotateTransform Angle="{Binding Rot}"/></Image.LayoutTransform>
+                          </Image>
+                        </Grid>
+                      </Border>
+                      <TextBlock Text="{Binding Label}" HorizontalAlignment="Center" FontSize="12" Margin="0,4,0,0"/>
+                    </StackPanel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <WrapPanel Margin="0,10,0,0">
+                <Button x:Name="PdfRotLBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE7A7;" Content="Girar para a esquerda" Margin="0,0,8,8"/>
+                <Button x:Name="PdfRotRBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE7A6;" Content="Girar para a direita" Margin="0,0,8,8"/>
+                <Button x:Name="PdfMoveLBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE72B;" Content="Mover para trás" Margin="0,0,8,8"/>
+                <Button x:Name="PdfMoveRBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE72A;" Content="Mover para frente" Margin="0,0,8,8"/>
+                <Button x:Name="PdfDelBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE74D;" Content="Apagar" Margin="0,0,8,8"/>
+                <Button x:Name="PdfResetBtn" Style="{StaticResource SecondaryBtn}" Content="Desfazer tudo" Margin="0,0,8,8"/>
+              </WrapPanel>
+              <Button x:Name="PdfEditSaveBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE74E;" Content="Salvar PDF editado" HorizontalAlignment="Left" Margin="0,6,0,0"/>
+            </StackPanel>
+          </Border>
+
+          <!-- Fotos em PDF -->
+          <Border x:Name="PdfImg" Style="{StaticResource Card}" Margin="0,6,0,0" Visibility="Collapsed">
+            <StackPanel>
+              <TextBlock Text="Transforme fotos em um PDF" Style="{StaticResource Label}"/>
+              <TextBlock Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,0,0,10" Text="Ótimo para documentos fotografados com o celular. Cada foto vira uma página A4, na ordem da lista."/>
+              <ListBox x:Name="PdfImgList" Height="150" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}" Background="Transparent" Foreground="{DynamicResource InkBrush}">
+                <ListBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal"><TextBlock Text="&#xEB9F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource SecFgBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding Texto}" VerticalAlignment="Center"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
+              </ListBox>
+              <WrapPanel Margin="0,10,0,0">
+                <Button x:Name="PdfImgAddBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE710;" Content="Adicionar fotos" Margin="0,0,8,8"/>
+                <Button x:Name="PdfImgUpBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE74A;" Content="Subir" Margin="0,0,8,8"/>
+                <Button x:Name="PdfImgDownBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE74B;" Content="Descer" Margin="0,0,8,8"/>
+                <Button x:Name="PdfImgRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Remover" Margin="0,0,8,8"/>
+                <Button x:Name="PdfImgClearBtn" Style="{StaticResource SecondaryBtn}" Content="Limpar" Margin="0,0,8,8"/>
+              </WrapPanel>
+              <Button x:Name="PdfImgBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xEA90;" Content="Criar PDF" HorizontalAlignment="Left" Margin="0,6,0,0"/>
+            </StackPanel>
+          </Border>
+
+          <!-- Senha -->
+          <Border x:Name="PdfLock" Style="{StaticResource Card}" Margin="0,6,0,0" Visibility="Collapsed">
+            <StackPanel>
+              <TextBlock Text="Coloque ou tire a senha de um PDF" Style="{StaticResource Label}"/>
+              <Grid Margin="0,4,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBox x:Name="PdfLockFile" Style="{StaticResource Input}" IsReadOnly="True"/>
+                <Button x:Name="PdfLockPickBtn" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Tag="&#xE8E5;" Content="Escolher PDF" Margin="8,0,0,0"/>
+              </Grid>
+              <TextBlock Text="Senha" Style="{StaticResource Label}" Margin="0,14,0,6"/>
+              <TextBox x:Name="PdfLockPw" Style="{StaticResource Input}" Width="320" HorizontalAlignment="Left"/>
+              <TextBlock Style="{StaticResource Sub}" FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap" Text="Para tirar a senha, digite a senha atual do PDF. Guarde bem a senha que colocar: sem ela, o PDF não abre."/>
+              <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                <Button x:Name="PdfLockBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE72E;" Content="Colocar senha"/>
+                <Button x:Name="PdfUnlockBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE785;" Content="Tirar senha" Margin="8,0,0,0"/>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <!-- Resultado -->
+          <Border x:Name="PdfResult" Style="{StaticResource Card}" Margin="0,14,0,0" Visibility="Collapsed">
+            <StackPanel>
+              <ProgressBar x:Name="PdfProgress" Height="6" Margin="0,0,0,10" IsIndeterminate="True" Foreground="{DynamicResource AccBrush}" Background="{DynamicResource TrackBrush}" BorderThickness="0"/>
+              <TextBlock x:Name="PdfStatus" TextWrapping="Wrap" FontWeight="SemiBold"/>
+              <StackPanel x:Name="PdfDoneBtns" Orientation="Horizontal" Margin="0,12,0,0" Visibility="Collapsed">
+                <Button x:Name="PdfOpenBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE8E5;" Content="Abrir PDF"/>
+                <Button x:Name="PdfFolderBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE838;" Content="Mostrar na pasta" Margin="8,0,0,0"/>
+              </StackPanel>
             </StackPanel>
           </Border>
         </StackPanel>
@@ -3618,6 +4015,10 @@ function Handle-Msg($m) {
         'canva' { Handle-Canva $m }
         'thumb' { $x = $ui.SendList.SelectedItem; if ($m.File -and $x -and $x.Path -eq $m.Src) { Set-SendThumbImage $m.File } elseif ($x -and $x.Path -eq $m.Src) { $ui.SendThumbText.Text = 'Sem prévia' } }
         'xdone' { Handle-XDone $m }
+        'pdfdone' { Handle-PdfDone $m }
+        'pdfpages' { Handle-PdfPages $m }
+        'pdfthumb' { Handle-PdfThumb $m }
+        'pdfprog' { if ($script:pdfBusy) { $ui.PdfStatus.Text = $m.S } elseif ($ui.PdfModeEdit.IsChecked) { $ui.PdfEditInfo.Text = $m.S } }
         'preview' { Show-Preview $m }
         'gh' { Handle-Gh $m }
         'ghdl' {
@@ -3778,6 +4179,11 @@ $timer.Add_Tick({
                 while ($sync.Queue.TryDequeue([ref]$msg)) { try { Handle-Msg $msg } catch {} }
                 if ($script:sending) { Handle-XDone @{ T = 'xdone'; Ok = $false; Msg = 'Erro inesperado no envio. Veja os detalhes técnicos.' } }
             }
+            if ($j.Kind -eq 'pdfop' -and $script:pdfBusy) {
+                $msg = $null
+                while ($sync.Queue.TryDequeue([ref]$msg)) { try { Handle-Msg $msg } catch {} }
+                if ($script:pdfBusy) { Handle-PdfDone @{ T = 'pdfdone'; Ok = $false; Msg = 'erro inesperado. Veja os detalhes técnicos.' } }
+            }
             if ($j.Kind -eq 'q' -and $script:running.ContainsKey([int]$j.Jid)) {
                 $msg = $null
                 while ($sync.Queue.TryDequeue([ref]$msg)) { Handle-Msg $msg }
@@ -3869,7 +4275,7 @@ $ui.OptM4a.Add_Checked({ Update-FormatUi })
 
 function Show-Panel([string]$name) {
     if ($name -ne 'PanelTutorials' -and $script:playing) { $ui.Player.Pause(); $script:playing = $false; Set-Btn $ui.TutPlayBtn 0xE768 'Continuar' }
-    foreach ($pn in @('PanelDownload', 'PanelSend', 'PanelChannels', 'PanelHistory', 'PanelMovies', 'PanelWatch', 'PanelTutorials', 'PanelSettings', 'PanelOwner')) {
+    foreach ($pn in @('PanelDownload', 'PanelSend', 'PanelPdf', 'PanelChannels', 'PanelHistory', 'PanelMovies', 'PanelWatch', 'PanelTutorials', 'PanelSettings', 'PanelOwner')) {
         $ui[$pn].Visibility = if ($pn -eq $name) { 'Visible' } else { 'Collapsed' }
     }
 }
@@ -3880,6 +4286,7 @@ $ui.NavSettings.Add_Checked({ Show-Panel 'PanelSettings' })
 $ui.NavHistory.Add_Checked({ Show-Panel 'PanelHistory' })
 $ui.NavChannels.Add_Checked({ Show-Panel 'PanelChannels' })
 $ui.NavSend.Add_Checked({ Show-Panel 'PanelSend' })
+$ui.NavPdf.Add_Checked({ Show-Panel 'PanelPdf' })
 $ui.NavOwner.Add_Checked({ Show-Panel 'PanelOwner'; if (-not $script:ownLoaded) { Start-OwnerStats } })
 $ui.NavTutorials.Add_Checked({ Show-Panel 'PanelTutorials' })
 
@@ -5201,6 +5608,290 @@ function Show-Wizard {
     if ($st.OpenTut) { $ui.NavTutorials.IsChecked = $true }
 }
 
+# ---------- Ferramentas de PDF ----------
+$JobPdf = @'
+function Status([string]$s, [double]$p = -2) { Send @{ T = 'pdfprog'; S = $s } }
+try {
+    $files = Invoke-PdfOp $Op $Files $Out $Opt
+    Send @{ T = 'pdfdone'; Ok = $true; Op = $Op; Out = $Out; Files = @($files) }
+} catch {
+    Send @{ T = 'pdfdone'; Ok = $false; Op = $Op; Msg = "$($_.Exception.Message)" }
+}
+'@
+$JobPdfPages = @'
+function Status([string]$s, [double]$p = -2) { Send @{ T = 'pdfprog'; S = $s } }
+$cb = { param($i, $n, $png) if ($i -eq 0) { Send @{ T = 'pdfpages'; Seq = $Seq; Ok = $true; Count = $n; Src = $Src } } else { Send @{ T = 'pdfthumb'; Seq = $Seq; I = $i; File = $png } } }
+try {
+    if ($Count) { Send @{ T = 'pdfpages'; Seq = $Seq; Ok = $true; Count = (Get-PdfPageCount $Src); Src = $Src; CountOnly = $true }; return }
+    try { [void](Save-PdfThumbs $Src $Dir 220 $cb) }
+    catch {
+        # Sem o leitor do Windows: mostra as páginas sem miniatura
+        $n = Get-PdfPageCount $Src
+        Send @{ T = 'pdfpages'; Seq = $Seq; Ok = $true; Count = $n; Src = $Src; NoThumbs = $true; Why = "$($_.Exception.Message)" }
+    }
+} catch {
+    Send @{ T = 'pdfpages'; Seq = $Seq; Ok = $false; Src = $Src; CountOnly = [bool]$Count; Msg = "$($_.Exception.Message)" }
+}
+'@
+
+$script:pdfMerge = New-Object System.Collections.ObjectModel.ObservableCollection[object]
+$script:pdfImgs = New-Object System.Collections.ObjectModel.ObservableCollection[object]
+$script:pdfPages = New-Object System.Collections.ObjectModel.ObservableCollection[object]
+$script:pdfThumbs = @{}
+$script:pdfSeq = 0
+$script:pdfBusy = $false
+$script:pdfLast = @()
+$script:pdfSplitSrc = $null
+$script:pdfEditSrc = $null
+$ui.PdfMergeList.ItemsSource = $script:pdfMerge
+$ui.PdfImgList.ItemsSource = $script:pdfImgs
+$ui.PdfPages.ItemsSource = $script:pdfPages
+$PdfImgExt = @('.jpg', '.jpeg', '.png', '.bmp', '.gif', '.tif', '.tiff', '.jfif')
+
+function Show-PdfMode {
+    $map = @{ PdfModeMerge = 'PdfMerge'; PdfModeSplit = 'PdfSplit'; PdfModeEdit = 'PdfEdit'; PdfModeImg = 'PdfImg'; PdfModeLock = 'PdfLock' }
+    foreach ($k in $map.Keys) { $ui[$map[$k]].Visibility = if ($ui[$k].IsChecked) { 'Visible' } else { 'Collapsed' } }
+}
+foreach ($k in @('PdfModeMerge', 'PdfModeSplit', 'PdfModeEdit', 'PdfModeImg', 'PdfModeLock')) { $ui[$k].Add_Checked({ Show-PdfMode }) }
+
+function Get-FreePath([string]$dir, [string]$name, [string]$ext) {
+    $name = Clean $name
+    $p = Join-Path $dir "$name$ext"
+    $k = 2
+    while (Test-Path -LiteralPath $p) { $p = Join-Path $dir "$name ($k)$ext"; $k++ }
+    return $p
+}
+function Add-PdfListFiles($coll, [string[]]$paths, [string[]]$exts) {
+    $ign = 0
+    foreach ($f in $paths) {
+        if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { continue }
+        if ([IO.Path]::GetExtension($f).ToLower() -notin $exts) { $ign++; continue }
+        $sz = (Get-Item -LiteralPath $f).Length
+        $coll.Add([pscustomobject]@{ Path = $f; Texto = "$([IO.Path]::GetFileName($f))   ($(Format-Size $sz))" })
+    }
+    return $ign
+}
+function Move-PdfListItem($lb, $coll, [int]$dir) {
+    $i = $lb.SelectedIndex
+    if ($i -lt 0) { return }
+    $j = $i + $dir
+    if ($j -lt 0 -or $j -ge $coll.Count) { return }
+    $coll.Move($i, $j); $lb.SelectedIndex = $j
+}
+function Pick-Pdf([string]$title, [switch]$Multi, [switch]$Images) {
+    $dlg = New-Object Microsoft.Win32.OpenFileDialog
+    $dlg.Title = $title
+    $dlg.Multiselect = [bool]$Multi
+    $dlg.Filter = if ($Images) { 'Fotos e imagens|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.jfif|Todos os arquivos|*.*' } else { 'Arquivos PDF (*.pdf)|*.pdf' }
+    if ($dlg.ShowDialog($win)) { return @($dlg.FileNames) }
+    return @()
+}
+function Set-PdfBusy([bool]$b, [string]$msg) {
+    $script:pdfBusy = $b
+    $ui.PdfResult.Visibility = 'Visible'
+    $ui.PdfProgress.Visibility = if ($b) { 'Visible' } else { 'Collapsed' }
+    if ($b) { $ui.PdfDoneBtns.Visibility = 'Collapsed' }
+    if ($msg) { $ui.PdfStatus.Text = $msg }
+    foreach ($n in @('PdfMergeBtn', 'PdfSplitBtn', 'PdfEditSaveBtn', 'PdfImgBtn', 'PdfLockBtn', 'PdfUnlockBtn')) { $ui[$n].IsEnabled = -not $b }
+}
+function Start-PdfOp([string]$op, [string[]]$files, [string]$out, $opt) {
+    if ($script:pdfBusy) { return }
+    Set-PdfBusy $true 'Trabalhando...'
+    Start-Bg $JobPdf @{ Op = $op; Files = $files; Out = $out; Opt = $opt } 'pdfop'
+}
+function Handle-PdfDone($m) {
+    Set-PdfBusy $false ''
+    if (-not $m.Ok) {
+        $ui.PdfStatus.Text = "⚠  Não deu certo: $($m.Msg)"
+        return
+    }
+    $script:pdfLast = @($m.Files)
+    $n = $script:pdfLast.Count
+    $ui.PdfStatus.Text = switch ($m.Op) {
+        'merge'  { "✔  Pronto! Os PDFs foram juntados em: $($m.Out)" }
+        'split'  { "✔  Pronto! $n arquivo(s) criados na pasta: $($m.Out)" }
+        'pages'  { "✔  Pronto! PDF editado salvo em: $($m.Out)" }
+        'images' { "✔  Pronto! PDF criado em: $($m.Out)" }
+        'lock'   { "✔  Pronto! Cópia com senha salva em: $($m.Out)" }
+        'unlock' { "✔  Pronto! Cópia sem senha salva em: $($m.Out)" }
+        default  { '✔  Pronto!' }
+    }
+    if ($m.Op -eq 'split') { Set-Btn $ui.PdfOpenBtn 0xE838 'Abrir a pasta'; $ui.PdfFolderBtn.Visibility = 'Collapsed' }
+    else { Set-Btn $ui.PdfOpenBtn 0xE8E5 'Abrir PDF'; $ui.PdfFolderBtn.Visibility = 'Visible' }
+    $ui.PdfDoneBtns.Visibility = 'Visible'
+    $script:pdfLastOut = $m.Out
+}
+$ui.PdfOpenBtn.Add_Click({ if ($script:pdfLastOut) { try { Start-Process -FilePath $script:pdfLastOut } catch { [void](Show-Msg "Não consegui abrir: $($_.Exception.Message)" 'Warning') } } })
+$ui.PdfFolderBtn.Add_Click({ if ($script:pdfLastOut) { try { Start-Process -FilePath 'explorer.exe' -ArgumentList "/select,`"$($script:pdfLastOut)`"" } catch {} } })
+
+# Juntar
+$ui.PdfMergeAddBtn.Add_Click({ [void](Add-PdfListFiles $script:pdfMerge (Pick-Pdf 'Escolha os PDFs para juntar' -Multi) @('.pdf')) })
+$ui.PdfMergeUpBtn.Add_Click({ Move-PdfListItem $ui.PdfMergeList $script:pdfMerge -1 })
+$ui.PdfMergeDownBtn.Add_Click({ Move-PdfListItem $ui.PdfMergeList $script:pdfMerge 1 })
+$ui.PdfMergeRemoveBtn.Add_Click({ $x = $ui.PdfMergeList.SelectedItem; if ($x) { [void]$script:pdfMerge.Remove($x) } })
+$ui.PdfMergeClearBtn.Add_Click({ $script:pdfMerge.Clear() })
+$ui.PdfMergeBtn.Add_Click({
+    if ($script:pdfMerge.Count -lt 2) { [void](Show-Msg 'Adicione pelo menos 2 PDFs para juntar.'); return }
+    $f = @($script:pdfMerge | ForEach-Object { $_.Path })
+    $out = Get-FreePath ([IO.Path]::GetDirectoryName($f[0])) 'PDFs juntos' '.pdf'
+    Start-PdfOp 'merge' $f $out @{}
+})
+
+# Fotos em PDF
+$ui.PdfImgAddBtn.Add_Click({ [void](Add-PdfListFiles $script:pdfImgs (Pick-Pdf 'Escolha as fotos' -Multi -Images) $PdfImgExt) })
+$ui.PdfImgUpBtn.Add_Click({ Move-PdfListItem $ui.PdfImgList $script:pdfImgs -1 })
+$ui.PdfImgDownBtn.Add_Click({ Move-PdfListItem $ui.PdfImgList $script:pdfImgs 1 })
+$ui.PdfImgRemoveBtn.Add_Click({ $x = $ui.PdfImgList.SelectedItem; if ($x) { [void]$script:pdfImgs.Remove($x) } })
+$ui.PdfImgClearBtn.Add_Click({ $script:pdfImgs.Clear() })
+$ui.PdfImgBtn.Add_Click({
+    if ($script:pdfImgs.Count -lt 1) { [void](Show-Msg 'Adicione pelo menos uma foto.'); return }
+    $f = @($script:pdfImgs | ForEach-Object { $_.Path })
+    $out = Get-FreePath ([IO.Path]::GetDirectoryName($f[0])) 'Fotos em PDF' '.pdf'
+    Start-PdfOp 'images' $f $out @{}
+})
+
+# Separar
+function Set-SplitFile([string]$f) {
+    $script:pdfSplitSrc = $f
+    $ui.PdfSplitFile.Text = $f
+    $ui.PdfSplitInfo.Text = 'Contando as páginas...'
+    $script:pdfSeq++
+    Start-Bg $JobPdfPages @{ Src = $f; Seq = $script:pdfSeq; Count = $true; Dir = '' } 'pdf'
+}
+$ui.PdfSplitPickBtn.Add_Click({ $f = @(Pick-Pdf 'Escolha o PDF para separar'); if ($f.Count) { Set-SplitFile $f[0] } })
+$ui.PdfSplitPages.Add_GotFocus({ $ui.PdfSplitRange.IsChecked = $true })
+$ui.PdfSplitN.Add_GotFocus({ $ui.PdfSplitEvery.IsChecked = $true })
+$ui.PdfSplitBtn.Add_Click({
+    $f = $script:pdfSplitSrc
+    if (-not $f) { [void](Show-Msg 'Escolha primeiro o PDF que vai ser separado.'); return }
+    $opt = @{ Mode = 'each' }
+    if ($ui.PdfSplitEvery.IsChecked) {
+        $k = 0
+        if (-not [int]::TryParse($ui.PdfSplitN.Text.Trim(), [ref]$k) -or $k -lt 1) { [void](Show-Msg 'Digite de quantas em quantas páginas dividir (um número, como 2).'); return }
+        $opt = @{ Mode = 'every'; Every = $k }
+    } elseif ($ui.PdfSplitRange.IsChecked) {
+        if (-not (Test-PageRange $ui.PdfSplitPages.Text)) { [void](Show-Msg 'Digite as páginas assim: 1-3, 5, 8'); return }
+        $opt = @{ Mode = 'range'; Range = $ui.PdfSplitPages.Text }
+    }
+    $base = [IO.Path]::GetFileNameWithoutExtension($f)
+    $out = Get-FreePath ([IO.Path]::GetDirectoryName($f)) "$base - separado" ''
+    Start-PdfOp 'split' @($f) $out $opt
+})
+
+# Editar páginas
+function Load-PdfEdit([string]$f) {
+    $script:pdfEditSrc = $f
+    $ui.PdfEditFile.Text = $f
+    $script:pdfPages.Clear()
+    $script:pdfThumbs = @{}
+    $ui.PdfEditInfo.Text = 'Abrindo o PDF e preparando as miniaturas...'
+    $script:pdfSeq++
+    $h = [BitConverter]::ToString((New-Object Security.Cryptography.SHA1Managed).ComputeHash([Text.Encoding]::UTF8.GetBytes("$f|$((Get-Item -LiteralPath $f).LastWriteTimeUtc.Ticks)"))).Replace('-', '').Substring(0, 12)
+    $dir = Join-Path $AppDir "cache\pdf-$h"
+    Start-Bg $JobPdfPages @{ Src = $f; Seq = $script:pdfSeq; Count = $false; Dir = $dir } 'pdf'
+}
+function Update-PdfEditInfo {
+    $n = $script:pdfPages.Count
+    $s = $ui.PdfPages.SelectedItems.Count
+    $ui.PdfEditInfo.Text = if ($n -eq 0) { 'Escolha um PDF. Clique nas páginas para selecionar (Ctrl ou Shift para várias).' } else { "$n página(s) • $s selecionada(s). Clique nas páginas para selecionar (Ctrl ou Shift para várias)." }
+}
+function Reset-PdfPages([int]$n) {
+    $script:pdfPages.Clear()
+    for ($i = 1; $i -le $n; $i++) {
+        $p = New-Object HarryPage
+        $p.N = $i
+        if ($script:pdfThumbs[$i]) { $p.Thumb = $script:pdfThumbs[$i] }
+        $script:pdfPages.Add($p)
+    }
+    Update-PdfEditInfo
+}
+function Handle-PdfPages($m) {
+    if ($m.Seq -ne $script:pdfSeq) { return }
+    if ($m.CountOnly) {
+        $ui.PdfSplitInfo.Text = if ($m.Ok) { "$($m.Count) página(s)." } else { "⚠  $($m.Msg)" }
+        return
+    }
+    if (-not $m.Ok) { $ui.PdfEditInfo.Text = "⚠  Não consegui abrir: $($m.Msg)"; return }
+    if ($m.NoThumbs -and $m.Why) { Add-Log "Miniaturas do PDF indisponíveis: $($m.Why)" }
+    $script:pdfCount = [int]$m.Count
+    Reset-PdfPages $m.Count
+}
+function Handle-PdfThumb($m) {
+    if ($m.Seq -ne $script:pdfSeq) { return }
+    $script:pdfThumbs[[int]$m.I] = $m.File
+    foreach ($p in $script:pdfPages) { if ($p.N -eq [int]$m.I) { $p.Thumb = $m.File } }
+}
+function Get-PdfSelIdx { return @($ui.PdfPages.SelectedItems | ForEach-Object { $script:pdfPages.IndexOf($_) } | Sort-Object) }
+$ui.PdfEditPickBtn.Add_Click({ $f = @(Pick-Pdf 'Escolha o PDF para editar'); if ($f.Count) { Load-PdfEdit $f[0] } })
+$ui.PdfPages.Add_SelectionChanged({ Update-PdfEditInfo })
+$ui.PdfRotLBtn.Add_Click({ foreach ($p in @($ui.PdfPages.SelectedItems)) { $p.Rot = ($p.Rot + 270) % 360 } })
+$ui.PdfRotRBtn.Add_Click({ foreach ($p in @($ui.PdfPages.SelectedItems)) { $p.Rot = ($p.Rot + 90) % 360 } })
+$ui.PdfMoveLBtn.Add_Click({
+    $sel = @($ui.PdfPages.SelectedItems)
+    foreach ($i in (Get-PdfSelIdx)) { if ($i -gt 0 -and -not ($sel -contains $script:pdfPages[$i - 1])) { $script:pdfPages.Move($i, $i - 1) } }
+    foreach ($p in $sel) { [void]$ui.PdfPages.SelectedItems.Add($p) }
+})
+$ui.PdfMoveRBtn.Add_Click({
+    $sel = @($ui.PdfPages.SelectedItems)
+    $idx = @(Get-PdfSelIdx); [array]::Reverse($idx)
+    foreach ($i in $idx) { if ($i -lt $script:pdfPages.Count - 1 -and -not ($sel -contains $script:pdfPages[$i + 1])) { $script:pdfPages.Move($i, $i + 1) } }
+    foreach ($p in $sel) { [void]$ui.PdfPages.SelectedItems.Add($p) }
+})
+$ui.PdfDelBtn.Add_Click({
+    $sel = @($ui.PdfPages.SelectedItems)
+    if ($sel.Count -eq 0) { return }
+    if ($sel.Count -ge $script:pdfPages.Count) { [void](Show-Msg 'O PDF precisa ficar com pelo menos uma página.'); return }
+    foreach ($p in $sel) { [void]$script:pdfPages.Remove($p) }
+    Update-PdfEditInfo
+})
+$ui.PdfResetBtn.Add_Click({ if ($script:pdfCount) { Reset-PdfPages $script:pdfCount } })
+function Get-PdfEditOpt {
+    $order = @(); $rot = @(); $k = 0
+    foreach ($p in $script:pdfPages) { $k++; $order += $p.N; if ($p.Rot) { $rot += "$($p.Rot):$k" } }
+    return @{ Order = ($order -join ','); Rot = $rot }
+}
+$ui.PdfEditSaveBtn.Add_Click({
+    if (-not $script:pdfEditSrc -or $script:pdfPages.Count -eq 0) { [void](Show-Msg 'Escolha primeiro o PDF que vai ser editado.'); return }
+    $f = $script:pdfEditSrc
+    $base = [IO.Path]::GetFileNameWithoutExtension($f)
+    $out = Get-FreePath ([IO.Path]::GetDirectoryName($f)) "$base (editado)" '.pdf'
+    Start-PdfOp 'pages' @($f) $out (Get-PdfEditOpt)
+})
+
+# Senha
+$script:pdfLockSrc = $null
+$ui.PdfLockPickBtn.Add_Click({ $f = @(Pick-Pdf 'Escolha o PDF'); if ($f.Count) { $script:pdfLockSrc = $f[0]; $ui.PdfLockFile.Text = $f[0] } })
+foreach ($b in @('PdfLockBtn', 'PdfUnlockBtn')) {
+    $ui[$b].Add_Click({
+        param($s, $e)
+        $f = $script:pdfLockSrc
+        if (-not $f) { [void](Show-Msg 'Escolha primeiro o PDF.'); return }
+        $pw = $ui.PdfLockPw.Text
+        if (-not $pw) { [void](Show-Msg 'Digite a senha.'); return }
+        $op = if ($s -eq $ui.PdfLockBtn) { 'lock' } else { 'unlock' }
+        $base = [IO.Path]::GetFileNameWithoutExtension($f)
+        $suf = if ($op -eq 'lock') { 'com senha' } else { 'sem senha' }
+        $out = Get-FreePath ([IO.Path]::GetDirectoryName($f)) "$base ($suf)" '.pdf'
+        Start-PdfOp $op @($f) $out @{ Pw = $pw }
+    })
+}
+
+# Arrastar arquivos para a aba de PDF: vai para a opção aberta
+$ui.PdfDrop.Add_DragOver({ param($s, $e) if ($e.Data.GetDataPresent([Windows.DataFormats]::FileDrop)) { $e.Effects = 'Copy' } else { $e.Effects = 'None' }; $e.Handled = $true })
+$ui.PdfDrop.Add_Drop({
+    param($s, $e)
+    $f = [string[]]$e.Data.GetData([Windows.DataFormats]::FileDrop)
+    if (-not $f) { return }
+    $pdfs = @($f | Where-Object { [IO.Path]::GetExtension($_).ToLower() -eq '.pdf' })
+    $imgs = @($f | Where-Object { [IO.Path]::GetExtension($_).ToLower() -in $PdfImgExt })
+    if ($imgs.Count -gt 0 -and $pdfs.Count -eq 0) { $ui.PdfModeImg.IsChecked = $true; [void](Add-PdfListFiles $script:pdfImgs $imgs $PdfImgExt); return }
+    if ($pdfs.Count -eq 0) { return }
+    if ($ui.PdfModeSplit.IsChecked) { Set-SplitFile $pdfs[0] }
+    elseif ($ui.PdfModeEdit.IsChecked) { Load-PdfEdit $pdfs[0] }
+    elseif ($ui.PdfModeLock.IsChecked) { $script:pdfLockSrc = $pdfs[0]; $ui.PdfLockFile.Text = $pdfs[0] }
+    else { $ui.PdfModeMerge.IsChecked = $true; [void](Add-PdfListFiles $script:pdfMerge $pdfs @('.pdf')) }
+})
+
 # ---------- Backup ----------
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 function Save-Backup([string]$file) {
@@ -5388,7 +6079,7 @@ if ($SelfTest) {
     $selfTimer.Interval = [TimeSpan]::FromSeconds(4)
     $selfTimer.Add_Tick({
         $selfTimer.Stop()
-        Self-Step 'menu' { foreach ($n in @('NavChannels', 'NavMovies', 'NavWatch', 'NavHistory', 'NavTutorials', 'NavSettings', 'NavDownload')) { $ui[$n].IsChecked = $true } }
+        Self-Step 'menu' { foreach ($n in @('NavPdf', 'NavChannels', 'NavMovies', 'NavWatch', 'NavHistory', 'NavTutorials', 'NavSettings', 'NavDownload')) { $ui[$n].IsChecked = $true } }
         Self-Step 'cores e temas' { foreach ($t in @('light', 'dark')) { $script:Cfg.Theme = $t; foreach ($k in $Accents.Keys) { $script:Cfg.Accent = $k; Apply-Theme } }; $script:Cfg.Theme = 'auto'; $script:Cfg.Accent = 'roxo'; Apply-Theme }
         Self-Step 'caixa de cor' { if ($ui.AccentBox.Items.Count -ne 6) { throw 'faltam cores' }; if (-not $ui.AccentBox.Items[1].Cor) { throw 'cor sem valor' }; $ui.AccentBox.SelectedIndex = 2; $ui.AccentBox.SelectedIndex = 0 }
         Self-Step 'downloads ao mesmo tempo' { $ui.ParallelBox.SelectedIndex = 2; $ui.ParallelBox.SelectedIndex = 1 }
@@ -5463,6 +6154,87 @@ if ($SelfTest) {
             [void]$script:sentList.Remove($script:lastSent); Save-Sent
             $ui.SendClearBtn.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent)))
         }
+        Self-Step 'pdf: fotos em PDF, juntar, separar, editar e senha' {
+            $ui.NavPdf.IsChecked = $true
+            $d = Join-Path $env:TEMP 'harry-pdf-teste'
+            if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force }
+            New-Item -ItemType Directory -Force -Path $d | Out-Null
+            $imgs = @()
+            foreach ($k in 1..3) {
+                $w = if ($k -eq 2) { 800 } else { 600 }; $h = if ($k -eq 2) { 500 } else { 850 }
+                $dv = New-Object System.Windows.Media.DrawingVisual
+                $dc = $dv.RenderOpen()
+                $dc.DrawRectangle((New-Object System.Windows.Media.SolidColorBrush ([System.Windows.Media.Color]::FromRgb(108, 77, 246))), $null, (New-Object System.Windows.Rect(40, 40, ($w - 80), ($h - 80))))
+                $ft = New-Object System.Windows.Media.FormattedText("Página $k", [Globalization.CultureInfo]::InvariantCulture, [System.Windows.FlowDirection]::LeftToRight, (New-Object System.Windows.Media.Typeface 'Segoe UI'), 80, [System.Windows.Media.Brushes]::White)
+                $dc.DrawText($ft, (New-Object System.Windows.Point(80, 120)))
+                $dc.Close()
+                $rtb = New-Object System.Windows.Media.Imaging.RenderTargetBitmap($w, $h, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+                $rtb.Render($dv)
+                $enc = if ($k -eq 3) { New-Object System.Windows.Media.Imaging.PngBitmapEncoder } else { New-Object System.Windows.Media.Imaging.JpegBitmapEncoder }
+                $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($rtb))
+                $f = Join-Path $d ("foto$k" + $(if ($k -eq 3) { '.png' } else { '.jpg' }))
+                $fs = [IO.File]::Create($f); $enc.Save($fs); $fs.Dispose()
+                $imgs += $f
+            }
+            $a = Join-Path $d 'a.pdf'
+            [void](Invoke-PdfOp 'images' $imgs $a @{})
+            if ((Get-PdfPageCount $a) -ne 3) { throw 'fotos em PDF não deu 3 páginas' }
+            [void](Invoke-Qpdf @('--check', $a))
+            $b = Join-Path $d 'b.pdf'
+            [void](Invoke-PdfOp 'merge' @($a, $a) $b @{})
+            if ((Get-PdfPageCount $b) -ne 6) { throw 'juntar não deu 6 páginas' }
+            $sp = @(Invoke-PdfOp 'split' @($b) (Join-Path $d 'sep') @{ Mode = 'each' })
+            if ($sp.Count -ne 6) { throw "separar deu $($sp.Count) arquivos" }
+            $sp3 = @(Invoke-PdfOp 'split' @($b) (Join-Path $d 'sep3') @{ Mode = 'every'; Every = 4 })
+            if ($sp3.Count -ne 2) { throw "dividir a cada 4 deu $($sp3.Count) arquivos" }
+            $sp2 = @(Invoke-PdfOp 'split' @($b) (Join-Path $d 'sep2') @{ Mode = 'range'; Range = '2-3, 5' })
+            if ($sp2.Count -ne 1 -or (Get-PdfPageCount $sp2[0]) -ne 3) { throw 'tirar páginas deu errado' }
+            $e = Join-Path $d 'e.pdf'
+            [void](Invoke-PdfOp 'pages' @($a) $e @{ Order = '3,1'; Rot = @('90:1') })
+            if ((Get-PdfPageCount $e) -ne 2) { throw 'editar não deu 2 páginas' }
+            $js = Invoke-Qpdf @('--json', '--json-key=pages', $e)
+            if ($js -notmatch '"rotate"\s*:\s*90') { $script:selfLog.Add("INFO  pdf: giro não apareceu no json") }
+            $l = Join-Path $d 'l.pdf'
+            [void](Invoke-PdfOp 'lock' @($a) $l @{ Pw = 'abc123' })
+            $bloq = $false; try { [void](Get-PdfPageCount $l) } catch { $bloq = $true }
+            if (-not $bloq) { throw 'a senha não protegeu o PDF' }
+            $aceitou = $true; try { [void](Invoke-PdfOp 'unlock' @($l) (Join-Path $d 'x.pdf') @{ Pw = 'errada' }) } catch { $aceitou = $false }
+            if ($aceitou) { throw 'aceitou a senha errada' }
+            $u = Join-Path $d 'u.pdf'
+            [void](Invoke-PdfOp 'unlock' @($l) $u @{ Pw = 'abc123' })
+            if ((Get-PdfPageCount $u) -ne 3) { throw 'tirar a senha falhou' }
+            $script:selfLog.Add("INFO  pdf: 3 fotos viraram $([math]::Round((Get-Item $a).Length / 1KB)) KB")
+        }
+        Self-Step 'pdf: miniaturas (leitor do Windows)' {
+            $th = Join-Path $env:TEMP 'harry-pdf-teste\thumbs'
+            $n = Save-PdfThumbs (Join-Path $env:TEMP 'harry-pdf-teste\b.pdf') $th 220 { param($i, $n, $png) }
+            if ($n -ne 6 -or @(Get-ChildItem -LiteralPath $th -Filter *.png).Count -ne 6) { throw 'miniaturas incompletas' }
+        }
+        Self-Step 'pdf: tela de edição' {
+            $clique = { param($b) $ui[$b].RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent))) }
+            $ui.PdfModeEdit.IsChecked = $true
+            $script:pdfEditSrc = Join-Path $env:TEMP 'harry-pdf-teste\b.pdf'; $ui.PdfEditFile.Text = $script:pdfEditSrc
+            $script:pdfSeq++; $script:pdfThumbs = @{}
+            Handle-Msg @{ T = 'pdfpages'; Seq = $script:pdfSeq; Ok = $true; Count = 6; Src = $script:pdfEditSrc }
+            $th = Join-Path $env:TEMP 'harry-pdf-teste\thumbs'
+            foreach ($i in 1..6) { $png = Join-Path $th ('p{0:D4}.png' -f $i); if (Test-Path -LiteralPath $png) { Handle-Msg @{ T = 'pdfthumb'; Seq = $script:pdfSeq; I = $i; File = $png } } }
+            if ($script:pdfPages.Count -ne 6) { throw 'as páginas não apareceram' }
+            $ui.PdfPages.SelectedIndex = 2
+            & $clique 'PdfRotRBtn'
+            if ($script:pdfPages[2].Rot -ne 90) { throw 'girar não funcionou' }
+            & $clique 'PdfMoveLBtn'
+            if ($script:pdfPages[1].N -ne 3) { throw 'mover não funcionou' }
+            $o = Get-PdfEditOpt
+            if ($o.Order -ne '1,3,2,4,5,6' -or @($o.Rot)[0] -ne '90:2') { throw "opções erradas: $($o.Order) / $($o.Rot)" }
+            $ui.PdfPages.SelectedIndex = 5
+            & $clique 'PdfDelBtn'
+            if ($script:pdfPages.Count -ne 5) { throw 'apagar não funcionou' }
+            & $clique 'PdfResetBtn'
+            if ($script:pdfPages.Count -ne 6) { throw 'desfazer não funcionou' }
+            $ui.PdfPages.SelectedIndex = 1
+            Handle-PdfDone @{ T = 'pdfdone'; Ok = $true; Op = 'pages'; Out = (Join-Path $env:TEMP 'harry-pdf-teste\e.pdf'); Files = @() }
+            foreach ($mo in @('PdfModeMerge', 'PdfModeSplit', 'PdfModeImg', 'PdfModeLock', 'PdfModeEdit')) { $ui[$mo].IsChecked = $true }
+        }
         Self-Step 'canva' {
             $f = Join-Path $env:TEMP 'harry-canva-teste.mp3'
             [IO.File]::WriteAllBytes($f, [byte[]](1..20))
@@ -5536,7 +6308,7 @@ if ($SelfTest) {
         Self-Step 'fotos da tela' {
             $dir = Join-Path $env:TEMP 'harry-capturas'
             New-Item -ItemType Directory -Force -Path $dir | Out-Null
-            $paineis = @(@('NavDownload', '1-baixar'), @('NavMovies', '2-filmes'), @('NavChannels', '3-canais'), @('NavSend', '4-enviar'), @('NavWatch', '5-onde-assistir'), @('NavHistory', '6-historico'), @('NavTutorials', '7-tutoriais'), @('NavSettings', '8-configuracoes'), @('NavOwner', '9-painel-do-dono'))
+            $paineis = @(@('NavDownload', '1-baixar'), @('NavMovies', '2-filmes'), @('NavChannels', '3-canais'), @('NavSend', '4-enviar'), @('NavPdf', '4b-pdf'), @('NavWatch', '5-onde-assistir'), @('NavHistory', '6-historico'), @('NavTutorials', '7-tutoriais'), @('NavSettings', '8-configuracoes'), @('NavOwner', '9-painel-do-dono'))
             $ui.NavOwner.Visibility = 'Visible'
             Handle-OwnerStats @{ T = 'own'; Ok = $true; Lista = @(@{ Versao = 'v1.10.0'; Data = '2026-12-01T10:00:00Z'; Zip = 14; Exe = 6 }, @{ Versao = 'v1.9.0'; Data = '2026-12-01T09:00:00Z'; Zip = 22; Exe = 9 }, @{ Versao = 'v1.8.5'; Data = '2026-11-30T10:00:00Z'; Zip = 19; Exe = 4 }) }
             try { $ui.OwnList.SelectedIndex = 1 } catch {}

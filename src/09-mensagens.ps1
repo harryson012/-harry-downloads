@@ -22,6 +22,10 @@ function Handle-Msg($m) {
         'canva' { Handle-Canva $m }
         'thumb' { $x = $ui.SendList.SelectedItem; if ($m.File -and $x -and $x.Path -eq $m.Src) { Set-SendThumbImage $m.File } elseif ($x -and $x.Path -eq $m.Src) { $ui.SendThumbText.Text = 'Sem prévia' } }
         'xdone' { Handle-XDone $m }
+        'pdfdone' { Handle-PdfDone $m }
+        'pdfpages' { Handle-PdfPages $m }
+        'pdfthumb' { Handle-PdfThumb $m }
+        'pdfprog' { if ($script:pdfBusy) { $ui.PdfStatus.Text = $m.S } elseif ($ui.PdfModeEdit.IsChecked) { $ui.PdfEditInfo.Text = $m.S } }
         'preview' { Show-Preview $m }
         'gh' { Handle-Gh $m }
         'ghdl' {
@@ -181,6 +185,11 @@ $timer.Add_Tick({
                 $msg = $null
                 while ($sync.Queue.TryDequeue([ref]$msg)) { try { Handle-Msg $msg } catch {} }
                 if ($script:sending) { Handle-XDone @{ T = 'xdone'; Ok = $false; Msg = 'Erro inesperado no envio. Veja os detalhes técnicos.' } }
+            }
+            if ($j.Kind -eq 'pdfop' -and $script:pdfBusy) {
+                $msg = $null
+                while ($sync.Queue.TryDequeue([ref]$msg)) { try { Handle-Msg $msg } catch {} }
+                if ($script:pdfBusy) { Handle-PdfDone @{ T = 'pdfdone'; Ok = $false; Msg = 'erro inesperado. Veja os detalhes técnicos.' } }
             }
             if ($j.Kind -eq 'q' -and $script:running.ContainsKey([int]$j.Jid)) {
                 $msg = $null
