@@ -2,14 +2,15 @@
 $TutMeta = @(
     @{ File = '01-baixar-videos-e-musicas.mp4'; Title = '1. Baixar vídeos e músicas'; Desc = 'Prévia do link, formato, qualidade, fila e aviso quando terminar.'; Dur = '1:50' },
     @{ File = '02-musicas-do-spotify.mp4'; Title = '2. Músicas do Spotify'; Desc = 'Músicas, álbuns e playlists, inclusive as com mais de 100 músicas.'; Dur = '1:11' },
-    @{ File = '03-fila-playlists-e-trechos.mp4'; Title = '3. Fila, playlists e trechos'; Desc = 'Vários links de uma vez, escolher vídeos da playlist e baixar só um trecho.'; Dur = '0:52' },
+    @{ File = '03-fila-playlists-e-trechos.mp4'; Title = '3. Fila, playlists e trechos'; Desc = 'Vários links de uma vez, escolher vídeos da playlist e baixar só um trecho.'; Dur = '0:55' },
     @{ File = '04-historico.mp4'; Title = '4. Histórico'; Desc = 'Procurar, tocar aqui dentro, abrir e baixar de novo o que você já baixou.'; Dur = '1:05' },
     @{ File = '05-filmes-e-series-livres.mp4'; Title = '5. Filmes e séries livres'; Desc = 'Buscar, baixar o .torrent ou o vídeo, e a legenda em português.'; Dur = '1:13' },
     @{ File = '06-onde-assistir.mp4'; Title = '6. Onde assistir'; Desc = 'Em quais serviços um filme, série ou anime está no Brasil.'; Dur = '0:40' },
     @{ File = '07-configuracoes-e-atualizacoes.mp4'; Title = '7. Configurações e atualizações'; Desc = 'Downloads ao mesmo tempo, cores, relógio, atualizações e backup.'; Dur = '1:36' },
     @{ File = '08-canais-seguidos.mp4'; Title = '8. Canais seguidos'; Desc = 'Siga canais e playlists e receba os vídeos novos sozinho.'; Dur = '1:03' },
     @{ File = '09-enviar-arquivos.mp4'; Title = '9. Enviar arquivos'; Desc = 'Mande arquivos grandes para qualquer pessoa por um link.'; Dur = '1:22' },
-    @{ File = '10-ferramentas-de-pdf.mp4'; Title = '10. Ferramentas de PDF'; Desc = 'Juntar, separar e editar PDFs, JPG e PNG em PDF, e senha.'; Dur = '1:46' }
+    @{ File = '10-ferramentas-de-pdf.mp4'; Title = '10. Ferramentas de PDF'; Desc = 'Juntar, separar, numerar e editar PDFs, PDF em imagens, JPG e PNG em PDF, e senha.'; Dur = '1:46' },
+    @{ File = '11-converter-agendar-e-atalhos.mp4'; Title = '11. Converter, agendar e atalhos'; Desc = 'Conversor de vídeo e áudio, fila agendada, busca Ctrl+K e botão direito do mouse.'; Dur = '1:48' }
 )
 function Get-TutDir {
     foreach ($d in @((Join-Path $AppDir 'tutoriais'), (Join-Path $PSScriptRoot 'tutoriais'))) {

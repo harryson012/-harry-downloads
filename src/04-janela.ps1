@@ -724,8 +724,8 @@ try {
           <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
             <CheckBox x:Name="SchedChk" Content="Agendar: começar a fila às" VerticalAlignment="Center"/>
             <TextBox x:Name="SchedTime" Style="{StaticResource SmallInput}" Width="64" Margin="10,0,0,0" Text="02:00" HorizontalContentAlignment="Center" VerticalAlignment="Center"/>
-            <TextBlock x:Name="SchedInfo" Style="{StaticResource Sub}" Margin="12,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="470"/>
           </StackPanel>
+          <TextBlock x:Name="SchedInfo" Style="{StaticResource Sub}" Margin="46,6,0,0" TextWrapping="Wrap"/>
 
           <Border x:Name="QueueCard" Style="{StaticResource Card}" Margin="0,14,0,0" Padding="14" Visibility="Collapsed">
             <StackPanel>

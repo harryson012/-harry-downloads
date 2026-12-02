@@ -27,8 +27,8 @@
   },
   {
    "t": 42.47,
-   "text": "O botão Remover selecionado tira um item da fila, e Limpar concluídos tira os que já terminaram.",
-   "max": 9.68
+   "text": "O xis de cada cartão tira o item da fila, ou cancela o download, se ele já tiver começado. E Limpar concluídos tira os que já terminaram.",
+   "max": 12.95
   }
  ]
 }
