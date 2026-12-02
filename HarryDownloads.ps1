@@ -3224,7 +3224,7 @@ try {
       <ScrollViewer x:Name="PanelConv" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
         <StackPanel x:Name="ConvDrop" Margin="30,26,30,24" AllowDrop="True" Background="Transparent">
           <TextBlock Text="Converter vídeo e áudio" Style="{StaticResource H1}"/>
-          <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,16" TextWrapping="Wrap" Text="Converta arquivos que já estão no computador: vídeo para MP4, ou só o áudio em MP3, M4A ou WAV. Tudo é feito aqui, sem internet."/>
+          <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,16" TextWrapping="Wrap" Text="Converta arquivos que já estão no computador: vídeo para MP4, só o áudio em MP3, M4A ou WAV, ou diminua um vídeo para mandar por WhatsApp ou e-mail. Tudo é feito aqui, sem internet."/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <TextBlock Text="Arquivos" Style="{StaticResource Label}"/>
@@ -3909,7 +3909,7 @@ $TutMeta = @(
     @{ File = '08-canais-seguidos.mp4'; Title = '8. Canais seguidos'; Desc = 'Siga canais e playlists e receba os vídeos novos sozinho.'; Dur = '1:03' },
     @{ File = '09-enviar-arquivos.mp4'; Title = '9. Enviar arquivos'; Desc = 'Mande arquivos grandes para qualquer pessoa por um link.'; Dur = '1:22' },
     @{ File = '10-ferramentas-de-pdf.mp4'; Title = '10. Ferramentas de PDF'; Desc = 'Juntar, separar, numerar e editar PDFs, PDF em imagens, JPG e PNG em PDF, e senha.'; Dur = '1:46' },
-    @{ File = '11-converter-agendar-e-atalhos.mp4'; Title = '11. Converter, agendar e atalhos'; Desc = 'Conversor de vídeo e áudio, fila agendada, busca Ctrl+K e botão direito do mouse.'; Dur = '1:48' }
+    @{ File = '11-converter-agendar-e-atalhos.mp4'; Title = '11. Converter, agendar e atalhos'; Desc = 'Converter e diminuir vídeos, fila agendada, busca Ctrl+K e botão direito do mouse.'; Dur = '2:05' }
 )
 function Get-TutDir {
     foreach ($d in @((Join-Path $AppDir 'tutoriais'), (Join-Path $PSScriptRoot 'tutoriais'))) {

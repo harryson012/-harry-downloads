@@ -1204,7 +1204,7 @@ try {
       <ScrollViewer x:Name="PanelConv" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
         <StackPanel x:Name="ConvDrop" Margin="30,26,30,24" AllowDrop="True" Background="Transparent">
           <TextBlock Text="Converter vídeo e áudio" Style="{StaticResource H1}"/>
-          <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,16" TextWrapping="Wrap" Text="Converta arquivos que já estão no computador: vídeo para MP4, ou só o áudio em MP3, M4A ou WAV. Tudo é feito aqui, sem internet."/>
+          <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,16" TextWrapping="Wrap" Text="Converta arquivos que já estão no computador: vídeo para MP4, só o áudio em MP3, M4A ou WAV, ou diminua um vídeo para mandar por WhatsApp ou e-mail. Tudo é feito aqui, sem internet."/>
           <Border Style="{StaticResource Card}">
             <StackPanel>
               <TextBlock Text="Arquivos" Style="{StaticResource Label}"/>
