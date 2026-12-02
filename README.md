@@ -1,6 +1,8 @@
 # Harry Downloads
 
-Programa para Windows que baixa vídeos e músicas (YouTube, Instagram, Twitter/X, Spotify), encontra filmes de domínio público com legenda em português e mostra onde assistir.
+Programa para Windows que baixa vídeos e músicas (YouTube, Instagram, Twitter/X, Spotify), encontra filmes de domínio público com legenda em português, mostra onde assistir, envia arquivos grandes por link e junta, separa e edita PDFs.
+
+As ferramentas de PDF usam o [qpdf](https://github.com/qpdf/qpdf) (licença Apache 2.0), baixado na primeira vez que a aba é usada, e o leitor de PDF do próprio Windows para as miniaturas.
 
 ## Instalar
 1. Baixe **HarryDownloads.zip** na [última versão](../../releases/latest).

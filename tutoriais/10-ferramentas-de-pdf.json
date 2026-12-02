@@ -1,0 +1,49 @@
+{
+ "segments": [
+  {
+   "t": 0.3,
+   "text": "Tutorial dez: Ferramentas de PDF.",
+   "max": 3.59
+  },
+  {
+   "t": 4.04,
+   "text": "Para juntar, separar ou editar PDFs, abra Ferramentas de PDF, no menu da esquerda. Tudo é feito no seu computador, sem enviar nada para a internet.",
+   "max": 12.46
+  },
+  {
+   "t": 16.65,
+   "text": "Para juntar vários PDFs em um só, clique em Adicionar PDFs, ou arraste os arquivos para a janela. Depois ajuste a ordem com Subir e Descer: o primeiro da lista vem primeiro.",
+   "max": 14.54
+  },
+  {
+   "t": 31.34,
+   "text": "Clique em Juntar em um PDF. O arquivo novo fica na mesma pasta do primeiro PDF, e os botões abrem o resultado.",
+   "max": 9.5
+  },
+  {
+   "t": 40.99,
+   "text": "Para editar, abra Editar páginas e escolha o PDF. Aparecem as miniaturas de todas as páginas.",
+   "max": 8.14
+  },
+  {
+   "t": 49.28,
+   "text": "Clique numa página para selecionar. Com Ctrl ou Shift você seleciona várias. Depois é só girar, mudar de lugar ou apagar.",
+   "max": 10.38
+  },
+  {
+   "t": 59.81,
+   "text": "Clique em Salvar PDF editado. O seu arquivo original não é alterado: o programa salva uma cópia com editado no nome.",
+   "max": 9.98
+  },
+  {
+   "t": 69.94,
+   "text": "Para separar, abra Separar e escolha o PDF. Você pode transformar cada página num arquivo, dividir de tantas em tantas páginas, ou tirar só as páginas que quiser, como um a três e cinco.",
+   "max": 15.58
+  },
+  {
+   "t": 85.67,
+   "text": "Tem mais duas opções. Fotos em PDF transforma fotos de documentos, tiradas com o celular, num PDF só, uma foto por página. E em Senha você coloca ou tira a senha de um PDF.",
+   "max": 16.35
+  }
+ ]
+}
