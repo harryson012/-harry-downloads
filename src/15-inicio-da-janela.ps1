@@ -66,7 +66,7 @@ if ($SelfTest) {
     $selfTimer.Interval = [TimeSpan]::FromSeconds(4)
     $selfTimer.Add_Tick({
         $selfTimer.Stop()
-        Self-Step 'menu' { foreach ($n in @('NavConv', 'NavPdf', 'NavChannels', 'NavMovies', 'NavWatch', 'NavHistory', 'NavTutorials', 'NavSettings', 'NavDownload')) { $ui[$n].IsChecked = $true } }
+        Self-Step 'menu' { foreach ($n in @('NavBooks', 'NavConv', 'NavPdf', 'NavChannels', 'NavMovies', 'NavWatch', 'NavHistory', 'NavTutorials', 'NavSettings', 'NavDownload')) { $ui[$n].IsChecked = $true } }
         Self-Step 'cores e temas' { foreach ($t in @('light', 'dark')) { $script:Cfg.Theme = $t; foreach ($k in $Accents.Keys) { $script:Cfg.Accent = $k; Apply-Theme } }; $script:Cfg.Theme = 'auto'; $script:Cfg.Accent = 'roxo'; Apply-Theme }
         Self-Step 'caixa de cor' { if ($ui.AccentBox.Items.Count -ne 6) { throw 'faltam cores' }; if (-not $ui.AccentBox.Items[1].Cor) { throw 'cor sem valor' }; $ui.AccentBox.SelectedIndex = 2; $ui.AccentBox.SelectedIndex = 0 }
         Self-Step 'downloads ao mesmo tempo' { $ui.ParallelBox.SelectedIndex = 2; $ui.ParallelBox.SelectedIndex = 1 }
@@ -342,6 +342,40 @@ if ($SelfTest) {
             if (-not $op.Numbers -or $op.Mark -ne 'CONFIDENCIAL') { throw 'opções da tela erradas' }
             $ui.PdfMarkChk.IsChecked = $false
         }
+        Self-Step 'livros grátis (tela)' {
+            $ui.NavBooks.IsChecked = $true
+            $script:bookSeq++
+            Handle-Msg @{ T = 'books'; Seq = $script:bookSeq; Ok = $true; Errs = @(); Items = @(
+                @{ Src = 'Project Gutenberg'; Id = '55752'; Title = 'Dom Casmurro'; Author = 'Machado de Assis'; Year = ''; Lang = 'pt'; Cover = ''; Epub = 'https://exemplo/x.epub'; Txt = 'https://exemplo/x.txt'; Pdf = ''; Page = 'https://www.gutenberg.org/ebooks/55752' },
+                @{ Src = 'Internet Archive'; Id = 'teste'; Ia = @('teste'); Title = 'Livro de teste'; Author = 'Autor'; Year = '1900'; Lang = 'por'; Cover = ''; Epub = ''; Txt = ''; Pdf = ''; Page = 'https://openlibrary.org/works/OL1W'; Checked = $true }) }
+            if ($script:bookItems.Count -ne 2) { throw 'os resultados não apareceram' }
+            $ui.BookList.SelectedIndex = 0
+            if ($ui.BookEpubBtn.Visibility -ne 'Visible' -or $ui.BookPdfBtn.Visibility -ne 'Collapsed') { throw 'botões do livro errados' }
+            $ui.BookList.SelectedIndex = 1
+            Handle-Msg @{ T = 'bookfiles'; Key = 'teste'; Files = @{ Id = 'teste'; Pdf = 'https://exemplo/x.pdf'; Epub = ''; Txt = '' } }
+            if ($ui.BookPdfBtn.Visibility -ne 'Visible' -or $ui.BookEpubBtn.Visibility -ne 'Collapsed') { throw 'formatos do Internet Archive não apareceram' }
+            $ui.BookList.SelectedIndex = 0
+        }
+        if ($env:HARRY_NETTEST -ne '1') {
+            Self-Step 'livros grátis (busca de verdade)' {
+                $r = Find-Books 'machado de assis' $true
+                $g = @($r.Items | Where-Object { $_.Src -eq 'Project Gutenberg' -and $_.Epub })
+                $a = @($r.Items | Where-Object { $_.Src -eq 'Internet Archive' })
+                $script:selfLog.Add("INFO  livros: Gutenberg $($g.Count), Internet Archive $($a.Count), avisos: $(@($r.Errs) -join ' | ')")
+                if ($g.Count -lt 1) { throw "não achou Machado de Assis no Gutenberg ($(@($r.Errs) -join ' | '))" }
+                $d = Join-Path $env:TEMP 'harry-livros-teste'
+                New-Item -ItemType Directory -Force -Path $d | Out-Null
+                $dest = Join-Path $d 'livro.epub'
+                Save-Book $g[0].Epub $dest
+                $bytes = [IO.File]::ReadAllBytes($dest)
+                if ($bytes.Length -lt 10000 -or $bytes[0] -ne 0x50 -or $bytes[1] -ne 0x4B) { throw "o EPUB não veio certo ($($bytes.Length) bytes)" }
+                $script:selfLog.Add("INFO  livros: baixou '$($g[0].Title)' ($([math]::Round($bytes.Length / 1KB)) KB)")
+                if ($a.Count -gt 0) {
+                    $f = Get-IaBookFiles $a[0].Ia
+                    $script:selfLog.Add("INFO  livros: Internet Archive '$($a[0].Title)': PDF=$([bool]$f.Pdf) EPUB=$([bool]$f.Epub) TXT=$([bool]$f.Txt)")
+                }
+            }
+        }
         Self-Step 'Word em PDF' {
             $d = Join-Path $env:TEMP 'harry-word-teste'
             if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force }
@@ -485,7 +519,7 @@ if ($SelfTest) {
         Self-Step 'fotos da tela' {
             $dir = Join-Path $env:TEMP 'harry-capturas'
             New-Item -ItemType Directory -Force -Path $dir | Out-Null
-            $paineis = @(@('NavDownload', '1-baixar'), @('NavMovies', '2-filmes'), @('NavChannels', '3-canais'), @('NavSend', '4-enviar'), @('NavPdf', '4b-pdf'), @('NavConv', '4c-converter'), @('NavWatch', '5-onde-assistir'), @('NavHistory', '6-historico'), @('NavTutorials', '7-tutoriais'), @('NavSettings', '8-configuracoes'), @('NavOwner', '9-painel-do-dono'))
+            $paineis = @(@('NavDownload', '1-baixar'), @('NavMovies', '2-filmes'), @('NavChannels', '3-canais'), @('NavSend', '4-enviar'), @('NavBooks', '2b-livros'), @('NavPdf', '4b-pdf'), @('NavConv', '4c-converter'), @('NavWatch', '5-onde-assistir'), @('NavHistory', '6-historico'), @('NavTutorials', '7-tutoriais'), @('NavSettings', '8-configuracoes'), @('NavOwner', '9-painel-do-dono'))
             $ui.NavOwner.Visibility = 'Visible'
             Handle-OwnerStats @{ T = 'own'; Ok = $true; Lista = @(@{ Versao = 'v1.10.0'; Data = '2026-12-01T10:00:00Z'; Zip = 14; Exe = 6 }, @{ Versao = 'v1.9.0'; Data = '2026-12-01T09:00:00Z'; Zip = 22; Exe = 9 }, @{ Versao = 'v1.8.5'; Data = '2026-11-30T10:00:00Z'; Zip = 19; Exe = 4 }) }
             try { $ui.OwnList.SelectedIndex = 1 } catch {}

@@ -139,6 +139,7 @@ $PaletteItems = @(
     New-PItem 0xE77F 'Colar o link copiado' 'Baixar' 'colar link' { $ui.NavDownload.IsChecked = $true; Do-Paste }
     New-PItem 0xE81C 'Agendar downloads' 'Baixar' 'agendar horario madrugada fila' { $ui.NavDownload.IsChecked = $true; [void]$ui.SchedTime.Focus() }
     New-PItem 0xE8B2 'Filmes e séries livres' 'Filmes' 'filme serie dominio publico torrent legenda' { $ui.NavMovies.IsChecked = $true }
+    New-PItem 0xE8F1 'Livros grátis' 'Livros' 'livro livros ebook epub pdf ler literatura gutenberg machado' { $ui.NavBooks.IsChecked = $true }
     New-PItem 0xE93E 'Canais seguidos' 'Canais' 'canal playlist seguir youtube' { $ui.NavChannels.IsChecked = $true }
     New-PItem 0xE898 'Enviar arquivos grandes por link' 'Enviar' 'enviar compartilhar link wetransfer' { $ui.NavSend.IsChecked = $true }
     New-PItem 0xEA86 'Juntar PDFs' 'PDF' 'juntar unir mesclar pdf' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeMerge.IsChecked = $true }

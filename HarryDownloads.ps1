@@ -11,9 +11,13 @@ param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest, [st
 $script:t0 = [Diagnostics.Stopwatch]::StartNew()
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.14.0'
+$AppVersion = '1.15.0'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.15.0' = @(
+        'Nova aba Livros grátis: busque e baixe livros em domínio público ou liberados, do Project Gutenberg e do Internet Archive.',
+        'Baixe em EPUB (celular e leitores), PDF ou texto; os livros vão para a pasta Livros e aparecem no Histórico.'
+    )
     '1.14.0' = @(
         'Ferramentas de PDF: nova opção "Word em PDF", que converte documentos .docx, .doc, .rtf, .odt e .txt em PDF.',
         'Usa o Microsoft Word ou o LibreOffice (gratuito) que estiver instalado no computador.',
@@ -1298,6 +1302,76 @@ function Convert-DocToPdf([string]$in, [string]$out, $eng) {
     }
     Convert-DocLibre $eng.Path $in $out
     return 'LibreOffice'
+}
+
+# ---------- Livros grátis (Project Gutenberg e Internet Archive / Open Library) ----------
+function Get-NiceAuthor([string]$n) {
+    # "Assis, Machado de" -> "Machado de Assis"
+    if ($n -match '^([^,]+),\s*([^,]+)$') { return "$($matches[2]) $($matches[1])".Trim() }
+    return $n.Trim()
+}
+function Find-Books([string]$q, [bool]$pt) {
+    $res = New-Object System.Collections.Generic.List[object]
+    $errs = @()
+    $h = @{ 'User-Agent' = 'HarryDownloads (livros de dominio publico)' }
+    try {
+        $u = 'https://gutendex.com/books/?search=' + [Uri]::EscapeDataString($q)
+        if ($pt) { $u += '&languages=pt' }
+        $j = Invoke-RestMethod -UseBasicParsing -Uri $u -Headers $h -TimeoutSec 40
+        foreach ($b in @($j.results)) {
+            if ($b.copyright -eq $true) { continue }
+            $fm = @{}
+            foreach ($p in $b.formats.PSObject.Properties) { $fm[$p.Name] = "$($p.Value)" }
+            $txt = @($fm.Keys | Where-Object { $_ -like 'text/plain*' } | ForEach-Object { $fm[$_] } | Where-Object { $_ -notlike '*.zip' })[0]
+            $aut = (@($b.authors | ForEach-Object { Get-NiceAuthor "$($_.name)" }) -join ', ')
+            $res.Add(@{ Src = 'Project Gutenberg'; Id = "$($b.id)"; Title = "$($b.title)"; Author = $aut; Year = ''
+                        Lang = (@($b.languages) -join ', '); Cover = $fm['image/jpeg']; Epub = $fm['application/epub+zip']; Txt = $txt; Pdf = ''
+                        Page = "https://www.gutenberg.org/ebooks/$($b.id)" })
+        }
+    } catch { $errs += "Project Gutenberg: $($_.Exception.Message)" }
+    try {
+        $qq = "$q ebook_access:public"
+        if ($pt) { $qq += ' language:por' }
+        $u = 'https://openlibrary.org/search.json?q=' + [Uri]::EscapeDataString($qq) + '&fields=key,title,author_name,first_publish_year,language,ia,cover_i,ebook_access&limit=40'
+        $j = Invoke-RestMethod -UseBasicParsing -Uri $u -Headers $h -TimeoutSec 40
+        foreach ($d in @($j.docs)) {
+            if ("$($d.ebook_access)" -ne 'public' -or -not $d.ia) { continue }
+            $res.Add(@{ Src = 'Internet Archive'; Id = "$(@($d.ia)[0])"; Ia = @(@($d.ia) | Select-Object -First 3); Title = "$($d.title)"
+                        Author = (@($d.author_name | Select-Object -First 2) -join ', '); Year = "$($d.first_publish_year)"
+                        Lang = (@($d.language | Select-Object -First 3) -join ', ')
+                        Cover = $(if ($d.cover_i) { "https://covers.openlibrary.org/b/id/$($d.cover_i)-M.jpg" } else { '' })
+                        Epub = ''; Txt = ''; Pdf = ''; Page = "https://openlibrary.org$($d.key)" })
+        }
+    } catch { $errs += "Internet Archive: $($_.Exception.Message)" }
+    return @{ Items = $res.ToArray(); Errs = $errs }
+}
+# Arquivos de um livro do Internet Archive (só os liberados, nunca os de empréstimo)
+function Get-IaBookFiles([string[]]$ids) {
+    foreach ($id in $ids) {
+        try {
+            $m = Invoke-RestMethod -UseBasicParsing -Uri "https://archive.org/metadata/$([Uri]::EscapeDataString($id))" -Headers @{ 'User-Agent' = 'HarryDownloads' } -TimeoutSec 40
+            if ("$($m.metadata.'access-restricted-item')" -eq 'true' -or $m.is_dark) { continue }
+            $files = @($m.files)
+            $pick = {
+                param([string[]]$formats, [string]$ext)
+                $f = @($files | Where-Object { "$($_.format)" -in $formats -and "$($_.private)" -ne 'true' })[0]
+                if (-not $f) { $f = @($files | Where-Object { "$($_.name)" -like "*$ext" -and "$($_.private)" -ne 'true' })[0] }
+                if ($f) { return "https://archive.org/download/$id/" + ((("$($f.name)") -split '/' | ForEach-Object { [Uri]::EscapeDataString($_) }) -join '/') }
+                return ''
+            }
+            $pdf = & $pick @('Text PDF', 'Additional Text PDF', 'Image Container PDF') '.pdf'
+            $epub = & $pick @('EPUB') '.epub'
+            $txt = & $pick @('DjVuTXT') '_djvu.txt'
+            if ($pdf -or $epub -or $txt) { return @{ Id = $id; Pdf = $pdf; Epub = $epub; Txt = $txt } }
+        } catch {}
+    }
+    return $null
+}
+function Save-Book([string]$url, [string]$dest) {
+    $tmp = "$dest.part"
+    Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $tmp -Headers @{ 'User-Agent' = $UA } -TimeoutSec 600
+    if ((Get-Item -LiteralPath $tmp).Length -lt 200) { Remove-Item -LiteralPath $tmp -Force; throw 'o arquivo veio vazio' }
+    Move-Item -LiteralPath $tmp -Destination $dest -Force
 }
 
 # Faz a tarefa de PDF pedida e devolve os arquivos criados
@@ -2777,6 +2851,7 @@ try {
         <StackPanel>
           <RadioButton x:Name="NavDownload" Style="{StaticResource NavBtn}" IsChecked="True" Tag="&#xE896;" Content="Baixar vídeos e músicas"/>
           <RadioButton x:Name="NavMovies" Style="{StaticResource NavBtn}" Tag="&#xE8B2;" Content="Filmes e séries livres"/>
+          <RadioButton x:Name="NavBooks" Style="{StaticResource NavBtn}" Tag="&#xE8F1;" Content="Livros grátis"/>
           <RadioButton x:Name="NavChannels" Style="{StaticResource NavBtn}" Tag="&#xE93E;" Content="Canais seguidos"/>
           <RadioButton x:Name="NavSend" Style="{StaticResource NavBtn}" Tag="&#xE898;" Content="Enviar arquivos"/>
           <RadioButton x:Name="NavPdf" Style="{StaticResource NavBtn}" Tag="&#xEA90;" Content="Ferramentas de PDF"/>
@@ -2993,6 +3068,7 @@ try {
               <ComboBoxItem Tag="&#xE714;" Content="Vídeos"/>
               <ComboBoxItem Tag="&#xEC4F;" Content="Músicas"/>
               <ComboBoxItem Tag="&#xE8B2;" Content="Filmes e legendas"/>
+              <ComboBoxItem Tag="&#xE8F1;" Content="Livros"/>
             </ComboBox>
           </Grid>
         </StackPanel>
@@ -3601,6 +3677,86 @@ try {
         </Grid>
       </Grid>
 
+
+      <!-- ===================== Painel: Livros ===================== -->
+      <Grid x:Name="PanelBooks" Visibility="Collapsed" Margin="30,26,30,16">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition/>
+        </Grid.RowDefinitions>
+        <StackPanel>
+          <TextBlock Text="Livros grátis" Style="{StaticResource H1}"/>
+          <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,18" TextWrapping="Wrap" Text="Livros em domínio público ou liberados para baixar, do Project Gutenberg e do Internet Archive. Leia no computador, no celular ou no leitor de livros digitais."/>
+        </StackPanel>
+        <Border Grid.Row="1" Style="{StaticResource Card}" Padding="16">
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition/>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="BookQuery" Style="{StaticResource Input}"/>
+            <ComboBox x:Name="BookLang" Grid.Column="1" Width="200" Margin="10,0,0,0" SelectedIndex="0" VerticalContentAlignment="Center" Padding="8,6">
+              <ComboBoxItem Content="Em português"/>
+              <ComboBoxItem Content="Todos os idiomas"/>
+            </ComboBox>
+            <Button x:Name="BookSearchBtn" Grid.Column="2" Style="{StaticResource PrimaryBtn}" Tag="&#xE721;" Content="Buscar" Margin="10,0,0,0"/>
+          </Grid>
+        </Border>
+        <Grid Grid.Row="2" Margin="0,14,0,0">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition/>
+            <ColumnDefinition Width="320"/>
+          </Grid.ColumnDefinitions>
+          <Border Style="{StaticResource Card}" Padding="6">
+            <DockPanel>
+              <TextBlock x:Name="BookInfo" DockPanel.Dock="Top" Margin="10,6,10,6" Foreground="{DynamicResource SubBrush}" TextWrapping="Wrap" Text="Digite o nome de um livro ou de um autor (ex.: Machado de Assis, Dom Casmurro, Eça de Queirós) e clique em Buscar."/>
+              <ListBox x:Name="BookList" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource InkBrush}" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <Grid Margin="2,4">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                      <Border Width="40" Height="58" CornerRadius="4" Background="{DynamicResource SecBgBrush}" ClipToBounds="True">
+                        <Grid>
+                          <TextBlock Text="&#xE8F1;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="18" Foreground="{DynamicResource SecFgBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          <Image Source="{Binding Cover}" Stretch="UniformToFill"/>
+                        </Grid>
+                      </Border>
+                      <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Sub}" FontSize="12" Foreground="{DynamicResource SubBrush}" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
+                      </StackPanel>
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </DockPanel>
+          </Border>
+          <Border Grid.Column="1" Style="{StaticResource Card}" Margin="14,0,0,0">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+              <StackPanel>
+                <Border Width="120" Height="170" CornerRadius="6" Background="{DynamicResource SecBgBrush}" HorizontalAlignment="Left" ClipToBounds="True">
+                  <Grid>
+                    <TextBlock Text="&#xE8F1;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="36" Foreground="{DynamicResource SecFgBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <Image x:Name="BookCover" Stretch="UniformToFill"/>
+                  </Grid>
+                </Border>
+                <TextBlock x:Name="BookTitle" Text="Escolha um livro" FontSize="17" FontWeight="Bold" TextWrapping="Wrap" Margin="0,12,0,0"/>
+                <TextBlock x:Name="BookAuthor" FontSize="14" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                <TextBlock x:Name="BookMeta" Style="{StaticResource Sub}" FontSize="12" Margin="0,6,0,0"/>
+                <Button x:Name="BookEpubBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE896;" Content="Baixar EPUB (celular e leitores)" Margin="0,14,0,0" Visibility="Collapsed"/>
+                <Button x:Name="BookPdfBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE896;" Content="Baixar PDF" Margin="0,8,0,0" Visibility="Collapsed"/>
+                <Button x:Name="BookTxtBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE896;" Content="Baixar só o texto (.txt)" Margin="0,8,0,0" Visibility="Collapsed"/>
+                <Button x:Name="BookSiteBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE774;" Content="Ver no site" Margin="0,8,0,0" Visibility="Collapsed"/>
+                <TextBlock x:Name="BookKindleTip" Style="{StaticResource Sub}" FontSize="11" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed" Text="Kindle: mande o EPUB pelo &quot;Enviar para Kindle&quot; da Amazon."/>
+                <TextBlock x:Name="BookStatus" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,12,0,0"/>
+                <Button x:Name="BookOpenBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE838;" Content="Mostrar na pasta" Margin="0,8,0,0" Visibility="Collapsed"/>
+              </StackPanel>
+            </ScrollViewer>
+          </Border>
+        </Grid>
+      </Grid>
 
       <!-- ===================== Painel: Onde assistir ===================== -->
       <Grid x:Name="PanelWatch" Visibility="Collapsed" Margin="30,26,30,16">
@@ -4826,6 +4982,9 @@ function Handle-Msg($m) {
         'thumb' { $x = $ui.SendList.SelectedItem; if ($m.File -and $x -and $x.Path -eq $m.Src) { Set-SendThumbImage $m.File } elseif ($x -and $x.Path -eq $m.Src) { $ui.SendThumbText.Text = 'Sem prévia' } }
         'xdone' { Handle-XDone $m }
         'pdfdone' { Handle-PdfDone $m }
+        'books' { Handle-Books $m }
+        'bookfiles' { Handle-BookFiles $m }
+        'bookdl' { Handle-BookDl $m }
         'convprog' { Handle-ConvProg $m }
         'convdone' { Handle-ConvDone $m }
         'pdfpages' { Handle-PdfPages $m }
@@ -5007,6 +5166,11 @@ $timer.Add_Tick({
                 while ($sync.Queue.TryDequeue([ref]$msg)) { try { Handle-Msg $msg } catch {} }
                 if ($script:sending) { Handle-XDone @{ T = 'xdone'; Ok = $false; Msg = 'Erro inesperado no envio. Veja os detalhes técnicos.' } }
             }
+            if ($j.Kind -eq 'bookdl' -and $script:bookBusy) {
+                $msg = $null
+                while ($sync.Queue.TryDequeue([ref]$msg)) { try { Handle-Msg $msg } catch {} }
+                if ($script:bookBusy) { Handle-BookDl @{ T = 'bookdl'; Ok = $false; Msg = 'erro inesperado. Veja os detalhes técnicos.' } }
+            }
             if ($j.Kind -eq 'conv' -and $script:convBusy) {
                 $msg = $null
                 while ($sync.Queue.TryDequeue([ref]$msg)) { try { Handle-Msg $msg } catch {} }
@@ -5108,7 +5272,7 @@ $ui.OptM4a.Add_Checked({ Update-FormatUi })
 
 function Show-Panel([string]$name) {
     if ($name -ne 'PanelTutorials' -and $script:playing) { $ui.Player.Pause(); $script:playing = $false; Set-Btn $ui.TutPlayBtn 0xE768 'Continuar' }
-    foreach ($pn in @('PanelDownload', 'PanelSend', 'PanelPdf', 'PanelConv', 'PanelChannels', 'PanelHistory', 'PanelMovies', 'PanelWatch', 'PanelTutorials', 'PanelSettings', 'PanelOwner')) {
+    foreach ($pn in @('PanelDownload', 'PanelSend', 'PanelPdf', 'PanelConv', 'PanelBooks', 'PanelChannels', 'PanelHistory', 'PanelMovies', 'PanelWatch', 'PanelTutorials', 'PanelSettings', 'PanelOwner')) {
         $ui[$pn].Visibility = if ($pn -eq $name) { 'Visible' } else { 'Collapsed' }
     }
 }
@@ -5121,6 +5285,7 @@ $ui.NavChannels.Add_Checked({ Show-Panel 'PanelChannels' })
 $ui.NavSend.Add_Checked({ Show-Panel 'PanelSend' })
 $ui.NavPdf.Add_Checked({ Show-Panel 'PanelPdf' })
 $ui.NavConv.Add_Checked({ Show-Panel 'PanelConv' })
+$ui.NavBooks.Add_Checked({ Show-Panel 'PanelBooks'; [void]$ui.BookQuery.Focus() })
 $ui.NavOwner.Add_Checked({ Show-Panel 'PanelOwner'; if (-not $script:ownLoaded) { Start-OwnerStats } })
 $ui.NavTutorials.Add_Checked({ Show-Panel 'PanelTutorials' })
 
@@ -5839,6 +6004,7 @@ function Test-HistItem($h) {
     if ($f -eq 1 -and $mode -ne 'video') { return $false }
     if ($f -eq 2 -and $mode -notin @('mp3', 'm4a')) { return $false }
     if ($f -eq 3 -and $mode -ne 'archive') { return $false }
+    if ($f -eq 4 -and $mode -ne 'livro') { return $false }
     $q = $ui.HistSearch.Text.Trim()
     if ($q) {
         $hay = "$($h.Titulo) $($h.Tipo) $($h.Url)"
@@ -6990,6 +7156,116 @@ $ui.ConvOpenBtn.Add_Click({ if ($script:convLast) { try { Start-Process -FilePat
 $ui.ConvDrop.Add_DragOver({ param($s, $e) if ($e.Data.GetDataPresent([Windows.DataFormats]::FileDrop)) { $e.Effects = 'Copy' } else { $e.Effects = 'None' }; $e.Handled = $true })
 $ui.ConvDrop.Add_Drop({ param($s, $e) $f = [string[]]$e.Data.GetData([Windows.DataFormats]::FileDrop); if ($f -and -not $script:convBusy) { Add-ConvFiles $f } })
 
+# ---------- Livros grátis ----------
+$JobBooks = @'
+try { $r = Find-Books $Q $Pt; Send @{ T = 'books'; Seq = $Seq; Ok = $true; Items = $r.Items; Errs = $r.Errs } }
+catch { Send @{ T = 'books'; Seq = $Seq; Ok = $false; Msg = "$($_.Exception.Message)" } }
+'@
+$JobBookFiles = @'
+try { $r = Get-IaBookFiles $Ids; Send @{ T = 'bookfiles'; Key = $Key; Files = $r } }
+catch { Send @{ T = 'bookfiles'; Key = $Key; Files = $null } }
+'@
+$JobBookDl = @'
+try { Save-Book $Url $Dest; Send @{ T = 'bookdl'; Ok = $true; File = $Dest; Title = $Title; Url = $Url; Fmt = $Fmt } }
+catch { Remove-Item -LiteralPath "$Dest.part" -Force -ErrorAction SilentlyContinue; Send @{ T = 'bookdl'; Ok = $false; Msg = "$($_.Exception.Message)" } }
+'@
+$script:bookSeq = 0
+$script:bookSel = $null
+$script:bookBusy = $false
+$script:bookLast = $null
+$script:bookItems = New-Object System.Collections.ObjectModel.ObservableCollection[object]
+$ui.BookList.ItemsSource = $script:bookItems
+function Start-BookSearch {
+    $q = $ui.BookQuery.Text.Trim()
+    if (-not $q) { [void](Show-Msg 'Digite o nome de um livro ou de um autor.'); return }
+    $script:bookSeq++
+    $script:bookItems.Clear()
+    Show-BookDetails $null
+    $ui.BookInfo.Text = 'Procurando no Project Gutenberg e no Internet Archive...'
+    $ui.BookSearchBtn.IsEnabled = $false
+    Start-Bg $JobBooks @{ Q = $q; Pt = ($ui.BookLang.SelectedIndex -eq 0); Seq = $script:bookSeq } 'books'
+}
+function Handle-Books($m) {
+    if ($m.Seq -ne $script:bookSeq) { return }
+    $ui.BookSearchBtn.IsEnabled = $true
+    if (-not $m.Ok) { $ui.BookInfo.Text = "⚠  Não consegui buscar: $($m.Msg)"; return }
+    foreach ($b in @($m.Items)) {
+        $sub = (@($b.Author, $b.Year, $b.Lang, $b.Src) | Where-Object { $_ }) -join '   •   '
+        $script:bookItems.Add([pscustomobject]@{ B = $b; Title = $b.Title; Sub = $sub; Cover = $(if ($b.Cover) { $b.Cover } else { $null }) })
+    }
+    $n = $script:bookItems.Count
+    $ui.BookInfo.Text = if ($n -gt 0) { "$n livro(s) encontrado(s). Clique em um para ver as opções de download." } elseif (@($m.Errs).Count) { "⚠  Não consegui buscar agora. $(@($m.Errs)[0])" } elseif ($ui.BookLang.SelectedIndex -eq 0) { 'Nada encontrado em português. Tente outro nome, ou escolha "Todos os idiomas".' } else { 'Nada encontrado. Tente o nome do autor, ou outro título.' }
+}
+function Show-BookDetails($it) {
+    $script:bookSel = $it
+    $b = if ($it) { $it.B } else { $null }
+    $ui.BookTitle.Text = if ($b) { $b.Title } else { 'Escolha um livro' }
+    $ui.BookAuthor.Text = if ($b) { $b.Author } else { '' }
+    $ui.BookMeta.Text = if ($b) { (@($(if ($b.Year) { "Ano: $($b.Year)" }), $(if ($b.Lang) { "Idioma: $($b.Lang)" }), "Fonte: $($b.Src)") | Where-Object { $_ }) -join "`n" } else { '' }
+    $ui.BookCover.Source = $null
+    if ($b -and $b.Cover) { try { $bmp = New-Object System.Windows.Media.Imaging.BitmapImage; $bmp.BeginInit(); $bmp.UriSource = [Uri]$b.Cover; $bmp.DecodePixelWidth = 240; $bmp.EndInit(); $ui.BookCover.Source = $bmp } catch {} }
+    $ui.BookStatus.Text = ''
+    $ui.BookOpenBtn.Visibility = 'Collapsed'
+    Update-BookButtons
+    if ($b -and $b.Src -eq 'Internet Archive' -and -not $b.Checked) {
+        $ui.BookStatus.Text = 'Vendo os formatos disponíveis...'
+        Start-Bg $JobBookFiles @{ Ids = [string[]]@($b.Ia); Key = $b.Id } 'books'
+    }
+}
+function Update-BookButtons {
+    $b = if ($script:bookSel) { $script:bookSel.B } else { $null }
+    $free = -not $script:bookBusy
+    $ui.BookEpubBtn.Visibility = if ($b -and $b.Epub) { 'Visible' } else { 'Collapsed' }
+    $ui.BookPdfBtn.Visibility = if ($b -and $b.Pdf) { 'Visible' } else { 'Collapsed' }
+    $ui.BookTxtBtn.Visibility = if ($b -and $b.Txt) { 'Visible' } else { 'Collapsed' }
+    foreach ($n in @('BookEpubBtn', 'BookPdfBtn', 'BookTxtBtn')) { $ui[$n].IsEnabled = $free }
+    $ui.BookSiteBtn.Visibility = if ($b) { 'Visible' } else { 'Collapsed' }
+    $ui.BookKindleTip.Visibility = if ($b -and $b.Epub) { 'Visible' } else { 'Collapsed' }
+}
+function Handle-BookFiles($m) {
+    $it = @($script:bookItems | Where-Object { $_.B.Id -eq $m.Key })[0]
+    if (-not $it) { return }
+    $it.B.Checked = $true
+    if ($m.Files) { $it.B.Pdf = $m.Files.Pdf; $it.B.Epub = $m.Files.Epub; $it.B.Txt = $m.Files.Txt; $it.B.Id2 = $m.Files.Id }
+    if ([object]::ReferenceEquals($it, $script:bookSel)) {
+        $ui.BookStatus.Text = if ($m.Files) { '' } else { 'Este livro não tem arquivo liberado para baixar. Use "Ver no site" para ler online.' }
+        Update-BookButtons
+    }
+}
+function Start-BookDownload([string]$fmt) {
+    $b = if ($script:bookSel) { $script:bookSel.B } else { $null }
+    if (-not $b -or $script:bookBusy) { return }
+    $url = switch ($fmt) { 'epub' { $b.Epub } 'pdf' { $b.Pdf } default { $b.Txt } }
+    if (-not $url) { return }
+    $dir = Join-Path $script:Out 'Livros'
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $nome = if ($b.Author) { "$($b.Title) - $($b.Author)" } else { $b.Title }
+    if ($nome.Length -gt 120) { $nome = $nome.Substring(0, 120) }
+    $dest = Get-FreePath $dir $nome ".$fmt"
+    $script:bookBusy = $true
+    Update-BookButtons
+    $ui.BookStatus.Text = "Baixando o livro em $($fmt.ToUpper())..."
+    Start-Bg $JobBookDl @{ Url = $url; Dest = $dest; Title = $b.Title; Fmt = $fmt } 'bookdl'
+}
+function Handle-BookDl($m) {
+    $script:bookBusy = $false
+    Update-BookButtons
+    if (-not $m.Ok) { $ui.BookStatus.Text = "⚠  Não consegui baixar: $($m.Msg)"; return }
+    $script:bookLast = $m.File
+    $ui.BookStatus.Text = "✔  Pronto! Salvo em: $($m.File)"
+    $ui.BookOpenBtn.Visibility = 'Visible'
+    try { Add-History $m.Title "Livro ($($m.Fmt.ToUpper()))" $m.Url $m.File ([IO.Path]::GetDirectoryName($m.File)) 'livro' '' '' } catch {}
+    if (-not $win.IsActive) { Show-Toast 'Livro baixado' $m.Title }
+}
+$ui.BookSearchBtn.Add_Click({ Start-BookSearch })
+$ui.BookQuery.Add_KeyDown({ param($s, $e) if ($e.Key -eq 'Return') { Start-BookSearch } })
+$ui.BookList.Add_SelectionChanged({ Show-BookDetails $ui.BookList.SelectedItem })
+$ui.BookEpubBtn.Add_Click({ Start-BookDownload 'epub' })
+$ui.BookPdfBtn.Add_Click({ Start-BookDownload 'pdf' })
+$ui.BookTxtBtn.Add_Click({ Start-BookDownload 'txt' })
+$ui.BookSiteBtn.Add_Click({ if ($script:bookSel) { try { Start-Process $script:bookSel.B.Page } catch {} } })
+$ui.BookOpenBtn.Add_Click({ if ($script:bookLast) { try { Start-Process -FilePath 'explorer.exe' -ArgumentList "/select,`"$($script:bookLast)`"" } catch {} } })
+
 # ---------- Backup ----------
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 function Save-Backup([string]$file) {
@@ -7255,6 +7531,7 @@ $PaletteItems = @(
     New-PItem 0xE77F 'Colar o link copiado' 'Baixar' 'colar link' { $ui.NavDownload.IsChecked = $true; Do-Paste }
     New-PItem 0xE81C 'Agendar downloads' 'Baixar' 'agendar horario madrugada fila' { $ui.NavDownload.IsChecked = $true; [void]$ui.SchedTime.Focus() }
     New-PItem 0xE8B2 'Filmes e séries livres' 'Filmes' 'filme serie dominio publico torrent legenda' { $ui.NavMovies.IsChecked = $true }
+    New-PItem 0xE8F1 'Livros grátis' 'Livros' 'livro livros ebook epub pdf ler literatura gutenberg machado' { $ui.NavBooks.IsChecked = $true }
     New-PItem 0xE93E 'Canais seguidos' 'Canais' 'canal playlist seguir youtube' { $ui.NavChannels.IsChecked = $true }
     New-PItem 0xE898 'Enviar arquivos grandes por link' 'Enviar' 'enviar compartilhar link wetransfer' { $ui.NavSend.IsChecked = $true }
     New-PItem 0xEA86 'Juntar PDFs' 'PDF' 'juntar unir mesclar pdf' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeMerge.IsChecked = $true }
@@ -7401,7 +7678,7 @@ if ($SelfTest) {
     $selfTimer.Interval = [TimeSpan]::FromSeconds(4)
     $selfTimer.Add_Tick({
         $selfTimer.Stop()
-        Self-Step 'menu' { foreach ($n in @('NavConv', 'NavPdf', 'NavChannels', 'NavMovies', 'NavWatch', 'NavHistory', 'NavTutorials', 'NavSettings', 'NavDownload')) { $ui[$n].IsChecked = $true } }
+        Self-Step 'menu' { foreach ($n in @('NavBooks', 'NavConv', 'NavPdf', 'NavChannels', 'NavMovies', 'NavWatch', 'NavHistory', 'NavTutorials', 'NavSettings', 'NavDownload')) { $ui[$n].IsChecked = $true } }
         Self-Step 'cores e temas' { foreach ($t in @('light', 'dark')) { $script:Cfg.Theme = $t; foreach ($k in $Accents.Keys) { $script:Cfg.Accent = $k; Apply-Theme } }; $script:Cfg.Theme = 'auto'; $script:Cfg.Accent = 'roxo'; Apply-Theme }
         Self-Step 'caixa de cor' { if ($ui.AccentBox.Items.Count -ne 6) { throw 'faltam cores' }; if (-not $ui.AccentBox.Items[1].Cor) { throw 'cor sem valor' }; $ui.AccentBox.SelectedIndex = 2; $ui.AccentBox.SelectedIndex = 0 }
         Self-Step 'downloads ao mesmo tempo' { $ui.ParallelBox.SelectedIndex = 2; $ui.ParallelBox.SelectedIndex = 1 }
@@ -7677,6 +7954,40 @@ if ($SelfTest) {
             if (-not $op.Numbers -or $op.Mark -ne 'CONFIDENCIAL') { throw 'opções da tela erradas' }
             $ui.PdfMarkChk.IsChecked = $false
         }
+        Self-Step 'livros grátis (tela)' {
+            $ui.NavBooks.IsChecked = $true
+            $script:bookSeq++
+            Handle-Msg @{ T = 'books'; Seq = $script:bookSeq; Ok = $true; Errs = @(); Items = @(
+                @{ Src = 'Project Gutenberg'; Id = '55752'; Title = 'Dom Casmurro'; Author = 'Machado de Assis'; Year = ''; Lang = 'pt'; Cover = ''; Epub = 'https://exemplo/x.epub'; Txt = 'https://exemplo/x.txt'; Pdf = ''; Page = 'https://www.gutenberg.org/ebooks/55752' },
+                @{ Src = 'Internet Archive'; Id = 'teste'; Ia = @('teste'); Title = 'Livro de teste'; Author = 'Autor'; Year = '1900'; Lang = 'por'; Cover = ''; Epub = ''; Txt = ''; Pdf = ''; Page = 'https://openlibrary.org/works/OL1W'; Checked = $true }) }
+            if ($script:bookItems.Count -ne 2) { throw 'os resultados não apareceram' }
+            $ui.BookList.SelectedIndex = 0
+            if ($ui.BookEpubBtn.Visibility -ne 'Visible' -or $ui.BookPdfBtn.Visibility -ne 'Collapsed') { throw 'botões do livro errados' }
+            $ui.BookList.SelectedIndex = 1
+            Handle-Msg @{ T = 'bookfiles'; Key = 'teste'; Files = @{ Id = 'teste'; Pdf = 'https://exemplo/x.pdf'; Epub = ''; Txt = '' } }
+            if ($ui.BookPdfBtn.Visibility -ne 'Visible' -or $ui.BookEpubBtn.Visibility -ne 'Collapsed') { throw 'formatos do Internet Archive não apareceram' }
+            $ui.BookList.SelectedIndex = 0
+        }
+        if ($env:HARRY_NETTEST -ne '1') {
+            Self-Step 'livros grátis (busca de verdade)' {
+                $r = Find-Books 'machado de assis' $true
+                $g = @($r.Items | Where-Object { $_.Src -eq 'Project Gutenberg' -and $_.Epub })
+                $a = @($r.Items | Where-Object { $_.Src -eq 'Internet Archive' })
+                $script:selfLog.Add("INFO  livros: Gutenberg $($g.Count), Internet Archive $($a.Count), avisos: $(@($r.Errs) -join ' | ')")
+                if ($g.Count -lt 1) { throw "não achou Machado de Assis no Gutenberg ($(@($r.Errs) -join ' | '))" }
+                $d = Join-Path $env:TEMP 'harry-livros-teste'
+                New-Item -ItemType Directory -Force -Path $d | Out-Null
+                $dest = Join-Path $d 'livro.epub'
+                Save-Book $g[0].Epub $dest
+                $bytes = [IO.File]::ReadAllBytes($dest)
+                if ($bytes.Length -lt 10000 -or $bytes[0] -ne 0x50 -or $bytes[1] -ne 0x4B) { throw "o EPUB não veio certo ($($bytes.Length) bytes)" }
+                $script:selfLog.Add("INFO  livros: baixou '$($g[0].Title)' ($([math]::Round($bytes.Length / 1KB)) KB)")
+                if ($a.Count -gt 0) {
+                    $f = Get-IaBookFiles $a[0].Ia
+                    $script:selfLog.Add("INFO  livros: Internet Archive '$($a[0].Title)': PDF=$([bool]$f.Pdf) EPUB=$([bool]$f.Epub) TXT=$([bool]$f.Txt)")
+                }
+            }
+        }
         Self-Step 'Word em PDF' {
             $d = Join-Path $env:TEMP 'harry-word-teste'
             if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force }
@@ -7820,7 +8131,7 @@ if ($SelfTest) {
         Self-Step 'fotos da tela' {
             $dir = Join-Path $env:TEMP 'harry-capturas'
             New-Item -ItemType Directory -Force -Path $dir | Out-Null
-            $paineis = @(@('NavDownload', '1-baixar'), @('NavMovies', '2-filmes'), @('NavChannels', '3-canais'), @('NavSend', '4-enviar'), @('NavPdf', '4b-pdf'), @('NavConv', '4c-converter'), @('NavWatch', '5-onde-assistir'), @('NavHistory', '6-historico'), @('NavTutorials', '7-tutoriais'), @('NavSettings', '8-configuracoes'), @('NavOwner', '9-painel-do-dono'))
+            $paineis = @(@('NavDownload', '1-baixar'), @('NavMovies', '2-filmes'), @('NavChannels', '3-canais'), @('NavSend', '4-enviar'), @('NavBooks', '2b-livros'), @('NavPdf', '4b-pdf'), @('NavConv', '4c-converter'), @('NavWatch', '5-onde-assistir'), @('NavHistory', '6-historico'), @('NavTutorials', '7-tutoriais'), @('NavSettings', '8-configuracoes'), @('NavOwner', '9-painel-do-dono'))
             $ui.NavOwner.Visibility = 'Visible'
             Handle-OwnerStats @{ T = 'own'; Ok = $true; Lista = @(@{ Versao = 'v1.10.0'; Data = '2026-12-01T10:00:00Z'; Zip = 14; Exe = 6 }, @{ Versao = 'v1.9.0'; Data = '2026-12-01T09:00:00Z'; Zip = 22; Exe = 9 }, @{ Versao = 'v1.8.5'; Data = '2026-11-30T10:00:00Z'; Zip = 19; Exe = 4 }) }
             try { $ui.OwnList.SelectedIndex = 1 } catch {}

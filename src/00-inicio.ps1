@@ -11,9 +11,13 @@ param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest, [st
 $script:t0 = [Diagnostics.Stopwatch]::StartNew()
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.14.0'
+$AppVersion = '1.15.0'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.15.0' = @(
+        'Nova aba Livros grátis: busque e baixe livros em domínio público ou liberados, do Project Gutenberg e do Internet Archive.',
+        'Baixe em EPUB (celular e leitores), PDF ou texto; os livros vão para a pasta Livros e aparecem no Histórico.'
+    )
     '1.14.0' = @(
         'Ferramentas de PDF: nova opção "Word em PDF", que converte documentos .docx, .doc, .rtf, .odt e .txt em PDF.',
         'Usa o Microsoft Word ou o LibreOffice (gratuito) que estiver instalado no computador.',

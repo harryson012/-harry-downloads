@@ -23,6 +23,9 @@ function Handle-Msg($m) {
         'thumb' { $x = $ui.SendList.SelectedItem; if ($m.File -and $x -and $x.Path -eq $m.Src) { Set-SendThumbImage $m.File } elseif ($x -and $x.Path -eq $m.Src) { $ui.SendThumbText.Text = 'Sem prévia' } }
         'xdone' { Handle-XDone $m }
         'pdfdone' { Handle-PdfDone $m }
+        'books' { Handle-Books $m }
+        'bookfiles' { Handle-BookFiles $m }
+        'bookdl' { Handle-BookDl $m }
         'convprog' { Handle-ConvProg $m }
         'convdone' { Handle-ConvDone $m }
         'pdfpages' { Handle-PdfPages $m }
@@ -203,6 +206,11 @@ $timer.Add_Tick({
                 $msg = $null
                 while ($sync.Queue.TryDequeue([ref]$msg)) { try { Handle-Msg $msg } catch {} }
                 if ($script:sending) { Handle-XDone @{ T = 'xdone'; Ok = $false; Msg = 'Erro inesperado no envio. Veja os detalhes técnicos.' } }
+            }
+            if ($j.Kind -eq 'bookdl' -and $script:bookBusy) {
+                $msg = $null
+                while ($sync.Queue.TryDequeue([ref]$msg)) { try { Handle-Msg $msg } catch {} }
+                if ($script:bookBusy) { Handle-BookDl @{ T = 'bookdl'; Ok = $false; Msg = 'erro inesperado. Veja os detalhes técnicos.' } }
             }
             if ($j.Kind -eq 'conv' -and $script:convBusy) {
                 $msg = $null

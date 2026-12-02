@@ -602,6 +602,7 @@ try {
         <StackPanel>
           <RadioButton x:Name="NavDownload" Style="{StaticResource NavBtn}" IsChecked="True" Tag="&#xE896;" Content="Baixar vídeos e músicas"/>
           <RadioButton x:Name="NavMovies" Style="{StaticResource NavBtn}" Tag="&#xE8B2;" Content="Filmes e séries livres"/>
+          <RadioButton x:Name="NavBooks" Style="{StaticResource NavBtn}" Tag="&#xE8F1;" Content="Livros grátis"/>
           <RadioButton x:Name="NavChannels" Style="{StaticResource NavBtn}" Tag="&#xE93E;" Content="Canais seguidos"/>
           <RadioButton x:Name="NavSend" Style="{StaticResource NavBtn}" Tag="&#xE898;" Content="Enviar arquivos"/>
           <RadioButton x:Name="NavPdf" Style="{StaticResource NavBtn}" Tag="&#xEA90;" Content="Ferramentas de PDF"/>
@@ -818,6 +819,7 @@ try {
               <ComboBoxItem Tag="&#xE714;" Content="Vídeos"/>
               <ComboBoxItem Tag="&#xEC4F;" Content="Músicas"/>
               <ComboBoxItem Tag="&#xE8B2;" Content="Filmes e legendas"/>
+              <ComboBoxItem Tag="&#xE8F1;" Content="Livros"/>
             </ComboBox>
           </Grid>
         </StackPanel>
@@ -1426,6 +1428,86 @@ try {
         </Grid>
       </Grid>
 
+
+      <!-- ===================== Painel: Livros ===================== -->
+      <Grid x:Name="PanelBooks" Visibility="Collapsed" Margin="30,26,30,16">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition/>
+        </Grid.RowDefinitions>
+        <StackPanel>
+          <TextBlock Text="Livros grátis" Style="{StaticResource H1}"/>
+          <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,18" TextWrapping="Wrap" Text="Livros em domínio público ou liberados para baixar, do Project Gutenberg e do Internet Archive. Leia no computador, no celular ou no leitor de livros digitais."/>
+        </StackPanel>
+        <Border Grid.Row="1" Style="{StaticResource Card}" Padding="16">
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition/>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="BookQuery" Style="{StaticResource Input}"/>
+            <ComboBox x:Name="BookLang" Grid.Column="1" Width="200" Margin="10,0,0,0" SelectedIndex="0" VerticalContentAlignment="Center" Padding="8,6">
+              <ComboBoxItem Content="Em português"/>
+              <ComboBoxItem Content="Todos os idiomas"/>
+            </ComboBox>
+            <Button x:Name="BookSearchBtn" Grid.Column="2" Style="{StaticResource PrimaryBtn}" Tag="&#xE721;" Content="Buscar" Margin="10,0,0,0"/>
+          </Grid>
+        </Border>
+        <Grid Grid.Row="2" Margin="0,14,0,0">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition/>
+            <ColumnDefinition Width="320"/>
+          </Grid.ColumnDefinitions>
+          <Border Style="{StaticResource Card}" Padding="6">
+            <DockPanel>
+              <TextBlock x:Name="BookInfo" DockPanel.Dock="Top" Margin="10,6,10,6" Foreground="{DynamicResource SubBrush}" TextWrapping="Wrap" Text="Digite o nome de um livro ou de um autor (ex.: Machado de Assis, Dom Casmurro, Eça de Queirós) e clique em Buscar."/>
+              <ListBox x:Name="BookList" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource InkBrush}" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <Grid Margin="2,4">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                      <Border Width="40" Height="58" CornerRadius="4" Background="{DynamicResource SecBgBrush}" ClipToBounds="True">
+                        <Grid>
+                          <TextBlock Text="&#xE8F1;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="18" Foreground="{DynamicResource SecFgBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          <Image Source="{Binding Cover}" Stretch="UniformToFill"/>
+                        </Grid>
+                      </Border>
+                      <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Sub}" FontSize="12" Foreground="{DynamicResource SubBrush}" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
+                      </StackPanel>
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </DockPanel>
+          </Border>
+          <Border Grid.Column="1" Style="{StaticResource Card}" Margin="14,0,0,0">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+              <StackPanel>
+                <Border Width="120" Height="170" CornerRadius="6" Background="{DynamicResource SecBgBrush}" HorizontalAlignment="Left" ClipToBounds="True">
+                  <Grid>
+                    <TextBlock Text="&#xE8F1;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="36" Foreground="{DynamicResource SecFgBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <Image x:Name="BookCover" Stretch="UniformToFill"/>
+                  </Grid>
+                </Border>
+                <TextBlock x:Name="BookTitle" Text="Escolha um livro" FontSize="17" FontWeight="Bold" TextWrapping="Wrap" Margin="0,12,0,0"/>
+                <TextBlock x:Name="BookAuthor" FontSize="14" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                <TextBlock x:Name="BookMeta" Style="{StaticResource Sub}" FontSize="12" Margin="0,6,0,0"/>
+                <Button x:Name="BookEpubBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE896;" Content="Baixar EPUB (celular e leitores)" Margin="0,14,0,0" Visibility="Collapsed"/>
+                <Button x:Name="BookPdfBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE896;" Content="Baixar PDF" Margin="0,8,0,0" Visibility="Collapsed"/>
+                <Button x:Name="BookTxtBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE896;" Content="Baixar só o texto (.txt)" Margin="0,8,0,0" Visibility="Collapsed"/>
+                <Button x:Name="BookSiteBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE774;" Content="Ver no site" Margin="0,8,0,0" Visibility="Collapsed"/>
+                <TextBlock x:Name="BookKindleTip" Style="{StaticResource Sub}" FontSize="11" TextWrapping="Wrap" Margin="0,10,0,0" Visibility="Collapsed" Text="Kindle: mande o EPUB pelo &quot;Enviar para Kindle&quot; da Amazon."/>
+                <TextBlock x:Name="BookStatus" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,12,0,0"/>
+                <Button x:Name="BookOpenBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE838;" Content="Mostrar na pasta" Margin="0,8,0,0" Visibility="Collapsed"/>
+              </StackPanel>
+            </ScrollViewer>
+          </Border>
+        </Grid>
+      </Grid>
 
       <!-- ===================== Painel: Onde assistir ===================== -->
       <Grid x:Name="PanelWatch" Visibility="Collapsed" Margin="30,26,30,16">

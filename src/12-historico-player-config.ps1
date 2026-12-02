@@ -5,6 +5,7 @@ function Test-HistItem($h) {
     if ($f -eq 1 -and $mode -ne 'video') { return $false }
     if ($f -eq 2 -and $mode -notin @('mp3', 'm4a')) { return $false }
     if ($f -eq 3 -and $mode -ne 'archive') { return $false }
+    if ($f -eq 4 -and $mode -ne 'livro') { return $false }
     $q = $ui.HistSearch.Text.Trim()
     if ($q) {
         $hay = "$($h.Titulo) $($h.Tipo) $($h.Url)"

@@ -947,6 +947,76 @@ function Convert-DocToPdf([string]$in, [string]$out, $eng) {
     return 'LibreOffice'
 }
 
+# ---------- Livros grátis (Project Gutenberg e Internet Archive / Open Library) ----------
+function Get-NiceAuthor([string]$n) {
+    # "Assis, Machado de" -> "Machado de Assis"
+    if ($n -match '^([^,]+),\s*([^,]+)$') { return "$($matches[2]) $($matches[1])".Trim() }
+    return $n.Trim()
+}
+function Find-Books([string]$q, [bool]$pt) {
+    $res = New-Object System.Collections.Generic.List[object]
+    $errs = @()
+    $h = @{ 'User-Agent' = 'HarryDownloads (livros de dominio publico)' }
+    try {
+        $u = 'https://gutendex.com/books/?search=' + [Uri]::EscapeDataString($q)
+        if ($pt) { $u += '&languages=pt' }
+        $j = Invoke-RestMethod -UseBasicParsing -Uri $u -Headers $h -TimeoutSec 40
+        foreach ($b in @($j.results)) {
+            if ($b.copyright -eq $true) { continue }
+            $fm = @{}
+            foreach ($p in $b.formats.PSObject.Properties) { $fm[$p.Name] = "$($p.Value)" }
+            $txt = @($fm.Keys | Where-Object { $_ -like 'text/plain*' } | ForEach-Object { $fm[$_] } | Where-Object { $_ -notlike '*.zip' })[0]
+            $aut = (@($b.authors | ForEach-Object { Get-NiceAuthor "$($_.name)" }) -join ', ')
+            $res.Add(@{ Src = 'Project Gutenberg'; Id = "$($b.id)"; Title = "$($b.title)"; Author = $aut; Year = ''
+                        Lang = (@($b.languages) -join ', '); Cover = $fm['image/jpeg']; Epub = $fm['application/epub+zip']; Txt = $txt; Pdf = ''
+                        Page = "https://www.gutenberg.org/ebooks/$($b.id)" })
+        }
+    } catch { $errs += "Project Gutenberg: $($_.Exception.Message)" }
+    try {
+        $qq = "$q ebook_access:public"
+        if ($pt) { $qq += ' language:por' }
+        $u = 'https://openlibrary.org/search.json?q=' + [Uri]::EscapeDataString($qq) + '&fields=key,title,author_name,first_publish_year,language,ia,cover_i,ebook_access&limit=40'
+        $j = Invoke-RestMethod -UseBasicParsing -Uri $u -Headers $h -TimeoutSec 40
+        foreach ($d in @($j.docs)) {
+            if ("$($d.ebook_access)" -ne 'public' -or -not $d.ia) { continue }
+            $res.Add(@{ Src = 'Internet Archive'; Id = "$(@($d.ia)[0])"; Ia = @(@($d.ia) | Select-Object -First 3); Title = "$($d.title)"
+                        Author = (@($d.author_name | Select-Object -First 2) -join ', '); Year = "$($d.first_publish_year)"
+                        Lang = (@($d.language | Select-Object -First 3) -join ', ')
+                        Cover = $(if ($d.cover_i) { "https://covers.openlibrary.org/b/id/$($d.cover_i)-M.jpg" } else { '' })
+                        Epub = ''; Txt = ''; Pdf = ''; Page = "https://openlibrary.org$($d.key)" })
+        }
+    } catch { $errs += "Internet Archive: $($_.Exception.Message)" }
+    return @{ Items = $res.ToArray(); Errs = $errs }
+}
+# Arquivos de um livro do Internet Archive (só os liberados, nunca os de empréstimo)
+function Get-IaBookFiles([string[]]$ids) {
+    foreach ($id in $ids) {
+        try {
+            $m = Invoke-RestMethod -UseBasicParsing -Uri "https://archive.org/metadata/$([Uri]::EscapeDataString($id))" -Headers @{ 'User-Agent' = 'HarryDownloads' } -TimeoutSec 40
+            if ("$($m.metadata.'access-restricted-item')" -eq 'true' -or $m.is_dark) { continue }
+            $files = @($m.files)
+            $pick = {
+                param([string[]]$formats, [string]$ext)
+                $f = @($files | Where-Object { "$($_.format)" -in $formats -and "$($_.private)" -ne 'true' })[0]
+                if (-not $f) { $f = @($files | Where-Object { "$($_.name)" -like "*$ext" -and "$($_.private)" -ne 'true' })[0] }
+                if ($f) { return "https://archive.org/download/$id/" + ((("$($f.name)") -split '/' | ForEach-Object { [Uri]::EscapeDataString($_) }) -join '/') }
+                return ''
+            }
+            $pdf = & $pick @('Text PDF', 'Additional Text PDF', 'Image Container PDF') '.pdf'
+            $epub = & $pick @('EPUB') '.epub'
+            $txt = & $pick @('DjVuTXT') '_djvu.txt'
+            if ($pdf -or $epub -or $txt) { return @{ Id = $id; Pdf = $pdf; Epub = $epub; Txt = $txt } }
+        } catch {}
+    }
+    return $null
+}
+function Save-Book([string]$url, [string]$dest) {
+    $tmp = "$dest.part"
+    Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $tmp -Headers @{ 'User-Agent' = $UA } -TimeoutSec 600
+    if ((Get-Item -LiteralPath $tmp).Length -lt 200) { Remove-Item -LiteralPath $tmp -Force; throw 'o arquivo veio vazio' }
+    Move-Item -LiteralPath $tmp -Destination $dest -Force
+}
+
 # Faz a tarefa de PDF pedida e devolve os arquivos criados
 function Invoke-PdfOp([string]$Op, [string[]]$Files, [string]$Out, $Opt) {
     switch ($Op) {
