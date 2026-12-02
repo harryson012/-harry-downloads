@@ -984,7 +984,7 @@ function Invoke-FfProgress([string[]]$a, [double]$dur, $ctl, [scriptblock]$onPct
     if ($p.ExitCode -ne 0) {
         if ($out) { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }
         $txt = "$($errTask.Result)"
-        $e = @($txt -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)[0]
+        $e = (@($txt -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 4) -join ' | ')
         if ($txt -match 'matches no streams|does not contain any stream|Output file .* does not contain') { throw 'esse arquivo não tem o que converter (sem áudio ou sem vídeo)' }
         throw "o FFmpeg não conseguiu converter ($e)"
     }
