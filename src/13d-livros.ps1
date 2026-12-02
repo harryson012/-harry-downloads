@@ -97,7 +97,10 @@ function Start-BookDownload([string]$fmt) {
 function Handle-BookDl($m) {
     $script:bookBusy = $false
     Update-BookButtons
-    if (-not $m.Ok) { $ui.BookStatus.Text = "⚠  Não consegui baixar: $($m.Msg)"; return }
+    if (-not $m.Ok) {
+        $ui.BookStatus.Text = if ("$($m.Msg)" -match '\((403|429|503)\)') { '⚠  O site do livro recusou o download agora (está ocupado ou limitando acessos). Tente de novo em alguns minutos, ou escolha outra versão do mesmo livro na lista.' } else { "⚠  Não consegui baixar: $($m.Msg)" }
+        return
+    }
     $script:bookLast = $m.File
     $ui.BookStatus.Text = "✔  Pronto! Salvo em: $($m.File)"
     $ui.BookOpenBtn.Visibility = 'Visible'

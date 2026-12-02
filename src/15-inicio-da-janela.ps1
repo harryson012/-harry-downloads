@@ -371,10 +371,17 @@ if ($SelfTest) {
                 New-Item -ItemType Directory -Force -Path $d | Out-Null
                 if ($g.Count -gt 0) {
                     $dest = Join-Path $d 'livro.epub'
-                    Save-Book $g[0].Epub $dest
-                    $bytes = [IO.File]::ReadAllBytes($dest)
-                    if ($bytes.Length -lt 10000 -or $bytes[0] -ne 0x50 -or $bytes[1] -ne 0x4B) { throw "o EPUB não veio certo ($($bytes.Length) bytes)" }
-                    $script:selfLog.Add("INFO  livros: baixou do Gutenberg '$($g[0].Title)' ($([math]::Round($bytes.Length / 1KB)) KB)")
+                    $recusou = $false
+                    try { Save-Book $g[0].Epub $dest }
+                    catch {
+                        # O Project Gutenberg costuma recusar computadores de servidores (como o do teste); em casa funciona
+                        if ("$_" -match '\((403|429|503)\)') { $recusou = $true; $script:selfLog.Add("INFO  livros: o Gutenberg recusou o computador de teste ($_)") } else { throw }
+                    }
+                    if (-not $recusou) {
+                        $bytes = [IO.File]::ReadAllBytes($dest)
+                        if ($bytes.Length -lt 10000 -or $bytes[0] -ne 0x50 -or $bytes[1] -ne 0x4B) { throw "o EPUB não veio certo ($($bytes.Length) bytes)" }
+                        $script:selfLog.Add("INFO  livros: baixou do Gutenberg '$($g[0].Title)' ($([math]::Round($bytes.Length / 1KB)) KB)")
+                    }
                 }
                 if ($a.Count -gt 0) {
                     $f = $null
