@@ -1026,9 +1026,9 @@ function Compress-Video([string]$in, [string]$out, [double]$mb, $ctl, [scriptblo
     $log = Join-Path ([IO.Path]::GetTempPath()) ('harry-2pass-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     try {
         for ($tent = 1; $tent -le 2; $tent++) {
-            $comum = @('-map', '0:v:0', '-c:v', 'libx264', '-preset', 'medium', '-b:v', "$($vbr)k", '-maxrate', "$([int]($vbr * 1.5))k", '-bufsize', "$([int]($vbr * 2))k", '-vf', $vf, '-pix_fmt', 'yuv420p', '-passlogfile', $log)
-            Invoke-FfProgress (@('-y', '-hide_banner', '-nostats', '-progress', 'pipe:1', '-i', $in) + $comum + @('-pass', '1', '-an', '-f', 'null', 'NUL')) $dur $ctl $onPct 0 45
-            Invoke-FfProgress (@('-y', '-hide_banner', '-nostats', '-progress', 'pipe:1', '-i', $in) + $comum + @('-pass', '2', '-map', '0:a:0?', '-c:a', 'aac', '-b:a', "$($abr)k", '-movflags', '+faststart', $out)) $dur $ctl $onPct 45 100 $out
+            $comum = @('-map', '0:v:0', '-c:v', 'libx264', '-preset', 'medium', '-b:v', "$($vbr)k", '-maxrate', "$([int]($vbr * 1.5))k", '-bufsize', "$([int]($vbr * 2))k", '-vf', $vf, '-pix_fmt', 'yuv420p', '-passlogfile:v', $log)
+            Invoke-FfProgress (@('-y', '-hide_banner', '-nostats', '-progress', 'pipe:1', '-i', $in) + $comum + @('-pass:v', '1', '-an', '-f', 'null', 'NUL')) $dur $ctl $onPct 0 45
+            Invoke-FfProgress (@('-y', '-hide_banner', '-nostats', '-progress', 'pipe:1', '-i', $in) + $comum + @('-pass:v', '2', '-map', '0:a:0?', '-c:a', 'aac', '-b:a', "$($abr)k", '-movflags', '+faststart', $out)) $dur $ctl $onPct 45 100 $out
             $tam = (Get-Item -LiteralPath $out).Length
             if ($tam -le $mb * 1024 * 1024) { return $tam }
             # Passou um pouco do limite: tenta de novo com menos
