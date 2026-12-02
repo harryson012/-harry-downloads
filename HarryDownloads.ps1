@@ -11,9 +11,13 @@ param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest, [st
 $script:t0 = [Diagnostics.Stopwatch]::StartNew()
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.13.0'
+$AppVersion = '1.13.1'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.13.1' = @(
+        'Converter: nova opção "Diminuir vídeo", que comprime o vídeo para caber num tamanho (16 MB, 25 MB do Gmail, 50 MB, 100 MB ou outro).',
+        'Também no botão direito do mouse em vídeos: "Diminuir vídeo (WhatsApp, e-mail)".'
+    )
     '1.13.0' = @(
         'Nova aba Converter vídeo e áudio: vídeo para MP4, ou só o áudio em MP3, M4A ou WAV.',
         'PDF: numerar páginas, colocar marca d''água e transformar páginas em imagens JPG ou PNG.',
@@ -956,12 +960,12 @@ function Get-ConvArgs([string]$in, [string]$out, [string]$fmt, [int]$br) {
     return ($a + @($out))
 }
 # Converte um arquivo; $onPct recebe a porcentagem; $ctl.Cancel = $true interrompe
-function Convert-Media([string]$in, [string]$out, [string]$fmt, [int]$br, $ctl, [scriptblock]$onPct) {
+# Roda o FFmpeg lendo o andamento; $onPct recebe 0-100 (dentro do trecho de $from a $to)
+function Invoke-FfProgress([string[]]$a, [double]$dur, $ctl, [scriptblock]$onPct, [double]$from = 0, [double]$to = 100, [string]$out = '') {
     $ff = Join-Path $Tools 'ffmpeg.exe'
     if (-not (Test-Path -LiteralPath $ff)) { throw 'o FFmpeg ainda não foi baixado. Espere o programa terminar de preparar as ferramentas.' }
-    $dur = Get-MediaSeconds $in
     $psi = New-Object System.Diagnostics.ProcessStartInfo $ff
-    $psi.Arguments = (@(Get-ConvArgs $in $out $fmt $br | ForEach-Object { Quote-Arg $_ }) -join ' ')
+    $psi.Arguments = (@($a | ForEach-Object { Quote-Arg $_ }) -join ' ')
     $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
     $p = [System.Diagnostics.Process]::Start($psi)
@@ -971,18 +975,68 @@ function Convert-Media([string]$in, [string]$out, [string]$fmt, [int]$br, $ctl, 
         $l = $p.StandardOutput.ReadLine()
         if ($ctl -and $ctl.Cancel) { try { $p.Kill() } catch {}; break }
         if ($dur -gt 0 -and $l -match '^out_time_(?:us|ms)=(\d+)') {
-            $pct = [Math]::Min(99, [Math]::Round(([double]$matches[1] / 1000000) / $dur * 100))
-            if ($onPct) { & $onPct $pct }
+            $f = [Math]::Min(0.99, ([double]$matches[1] / 1000000) / $dur)
+            if ($onPct) { & $onPct ([Math]::Round($from + ($to - $from) * $f)) }
         }
     }
     $p.WaitForExit()
-    if ($ctl -and $ctl.Cancel) { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue; throw 'cancelado' }
+    if ($ctl -and $ctl.Cancel) { if ($out) { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }; throw 'cancelado' }
     if ($p.ExitCode -ne 0) {
-        Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue
-        $e = @("$($errTask.Result)" -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)[0]
-        if ("$($errTask.Result)" -match 'matches no streams|does not contain any stream|Output file .* does not contain') { throw 'esse arquivo não tem áudio para converter' }
+        if ($out) { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }
+        $txt = "$($errTask.Result)"
+        $e = @($txt -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)[0]
+        if ($txt -match 'matches no streams|does not contain any stream|Output file .* does not contain') { throw 'esse arquivo não tem o que converter (sem áudio ou sem vídeo)' }
         throw "o FFmpeg não conseguiu converter ($e)"
     }
+}
+function Convert-Media([string]$in, [string]$out, [string]$fmt, [int]$br, $ctl, [scriptblock]$onPct) {
+    $dur = Get-MediaSeconds $in
+    Invoke-FfProgress (Get-ConvArgs $in $out $fmt $br) $dur $ctl $onPct 0 100 $out
+}
+function Get-VideoHeight([string]$f) {
+    $fp = Join-Path $Tools 'ffprobe.exe'
+    if (-not (Test-Path -LiteralPath $fp)) { return 0 }
+    try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo $fp
+        $psi.Arguments = "-v error -select_streams v:0 -show_entries stream=height -of csv=p=0 $(Quote-Arg $f)"
+        $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true
+        $p = [System.Diagnostics.Process]::Start($psi)
+        $o = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
+        $v = 0; if ([int]::TryParse(($o.Trim() -split "`r?`n")[0], [ref]$v)) { return $v }
+    } catch {}
+    return 0
+}
+# Diminui um vídeo para caber em $mb megabytes (duas passadas do x264, para acertar o tamanho)
+function Compress-Video([string]$in, [string]$out, [double]$mb, $ctl, [scriptblock]$onPct) {
+    $dur = Get-MediaSeconds $in
+    if ($dur -le 0) { throw 'não consegui ler a duração do vídeo' }
+    $h = Get-VideoHeight $in
+    if ($h -le 0) { throw 'esse arquivo não parece ser um vídeo' }
+    $alvo = $mb * 1024 * 1024 * 8 * 0.94
+    $abr = if ($alvo / $dur -lt 400000) { 64 } else { 96 }
+    $vbr = [Math]::Floor(($alvo / $dur - $abr * 1000) / 1000)
+    if ($vbr -lt 80) {
+        $min = [Math]::Ceiling((($abr + 80) * 1000 * $dur) / (8 * 1024 * 1024 * 0.94))
+        throw "o vídeo é longo demais para caber em $mb MB com qualidade aceitável. Escolha pelo menos $min MB."
+    }
+    # Quanto menos espaço, menor a imagem (fica mais nítido do que espremer em alta resolução)
+    $alt = if ($vbr -lt 350) { 360 } elseif ($vbr -lt 700) { 480 } elseif ($vbr -lt 1500) { 720 } else { 1080 }
+    $alt = [Math]::Min($alt, $h)
+    $vf = "scale=-2:$alt"
+    $log = Join-Path ([IO.Path]::GetTempPath()) ('harry-2pass-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    try {
+        for ($tent = 1; $tent -le 2; $tent++) {
+            $comum = @('-map', '0:v:0', '-c:v', 'libx264', '-preset', 'medium', '-b:v', "$($vbr)k", '-maxrate', "$([int]($vbr * 1.5))k", '-bufsize', "$([int]($vbr * 2))k", '-vf', $vf, '-pix_fmt', 'yuv420p', '-passlogfile', $log)
+            Invoke-FfProgress (@('-y', '-hide_banner', '-nostats', '-progress', 'pipe:1', '-i', $in) + $comum + @('-pass', '1', '-an', '-f', 'null', 'NUL')) $dur $ctl $onPct 0 45
+            Invoke-FfProgress (@('-y', '-hide_banner', '-nostats', '-progress', 'pipe:1', '-i', $in) + $comum + @('-pass', '2', '-map', '0:a:0?', '-c:a', 'aac', '-b:a', "$($abr)k", '-movflags', '+faststart', $out)) $dur $ctl $onPct 45 100 $out
+            $tam = (Get-Item -LiteralPath $out).Length
+            if ($tam -le $mb * 1024 * 1024) { return $tam }
+            # Passou um pouco do limite: tenta de novo com menos
+            $vbr = [Math]::Floor($vbr * ($mb * 1024 * 1024) / $tam * 0.92)
+            if ($vbr -lt 60) { break }
+        }
+        throw "não consegui deixar o vídeo com menos de $mb MB. Escolha um tamanho maior."
+    } finally { Get-ChildItem -Path "$log*" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue }
 }
 
 # ---------- PDF: páginas viram imagens ----------
@@ -3193,7 +3247,20 @@ try {
                 <RadioButton x:Name="ConvMp3" Style="{StaticResource TabChip}" Tag="&#xEC4F;" Content="MP3 (só o áudio)"/>
                 <RadioButton x:Name="ConvM4a" Style="{StaticResource TabChip}" Tag="&#xE7F6;" Content="M4A (só o áudio)"/>
                 <RadioButton x:Name="ConvWav" Style="{StaticResource TabChip}" Tag="&#xE767;" Content="WAV (sem compressão)"/>
+                <RadioButton x:Name="ConvSmall" Style="{StaticResource TabChip}" Tag="&#xE8C6;" Content="Diminuir vídeo (WhatsApp, e-mail)"/>
               </WrapPanel>
+              <StackPanel x:Name="ConvSizeRow" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
+                <TextBlock Text="Tamanho máximo:" VerticalAlignment="Center"/>
+                <ComboBox x:Name="ConvSize" Width="300" Margin="10,0,0,0">
+                  <ComboBoxItem Content="16 MB (bem leve, bom para WhatsApp)" IsSelected="True"/>
+                  <ComboBoxItem Content="25 MB (anexo de e-mail no Gmail)"/>
+                  <ComboBoxItem Content="50 MB"/>
+                  <ComboBoxItem Content="100 MB"/>
+                  <ComboBoxItem Content="Outro tamanho..."/>
+                </ComboBox>
+                <TextBox x:Name="ConvSizeMB" Style="{StaticResource SmallInput}" Width="60" Margin="10,0,0,0" Text="10" HorizontalContentAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+                <TextBlock x:Name="ConvSizeMBLabel" Text="MB" VerticalAlignment="Center" Margin="6,0,0,0" Visibility="Collapsed"/>
+              </StackPanel>
               <StackPanel x:Name="ConvBrRow" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
                 <TextBlock Text="Qualidade do áudio:" VerticalAlignment="Center"/>
                 <ComboBox x:Name="ConvBr" Width="240" Margin="10,0,0,0">
@@ -6517,8 +6584,16 @@ foreach ($x in $Items) {
     $nome = [IO.Path]::GetFileName($x.In)
     Send @{ T = 'convprog'; I = $i; N = $n; Path = $x.In; Pct = 0; Name = $nome }
     try {
-        Convert-Media $x.In $x.Out $Fmt $Br $Ctl { param($p) Send @{ T = 'convprog'; I = $i; N = $n; Path = $x.In; Pct = $p; Name = $nome } }
-        $res += @{ In = $x.In; Out = $x.Out; Ok = $true }
+        $cb = { param($p) Send @{ T = 'convprog'; I = $i; N = $n; Path = $x.In; Pct = $p; Name = $nome } }
+        if ($Fmt -eq 'small') {
+            $orig = (Get-Item -LiteralPath $x.In).Length
+            if ($orig -le $Mb * 1024 * 1024) { $res += @{ In = $x.In; Ok = $true; Skip = $true }; continue }
+            $tam = Compress-Video $x.In $x.Out $Mb $Ctl $cb
+            $res += @{ In = $x.In; Out = $x.Out; Ok = $true; De = $orig; Para = $tam }
+        } else {
+            Convert-Media $x.In $x.Out $Fmt $Br $Ctl $cb
+            $res += @{ In = $x.In; Out = $x.Out; Ok = $true }
+        }
     } catch {
         $res += @{ In = $x.In; Ok = $false; Msg = "$($_.Exception.Message)" }
         if ($Ctl.Cancel) { break }
@@ -6559,19 +6634,34 @@ function Get-ConvFmt {
     if ($ui.ConvMp3.IsChecked) { return 'mp3' }
     if ($ui.ConvM4a.IsChecked) { return 'm4a' }
     if ($ui.ConvWav.IsChecked) { return 'wav' }
+    if ($ui.ConvSmall.IsChecked) { return 'small' }
     return 'mp4'
 }
 function Update-ConvFmtUi {
     $f = Get-ConvFmt
     $ui.ConvBrRow.Visibility = if ($f -in @('mp3', 'm4a')) { 'Visible' } else { 'Collapsed' }
+    $ui.ConvSizeRow.Visibility = if ($f -eq 'small') { 'Visible' } else { 'Collapsed' }
     $ui.ConvHint.Text = switch ($f) {
         'mp3' { 'MP3 toca em qualquer aparelho. De um vídeo, só o som é aproveitado. O arquivo novo fica na mesma pasta do original.' }
         'm4a' { 'M4A tem som um pouco melhor que o MP3 no mesmo tamanho, e toca no iPhone e no WhatsApp. O arquivo novo fica na mesma pasta do original.' }
         'wav' { 'WAV não tem compressão: ótimo para editar áudio, mas o arquivo fica bem grande. O arquivo novo fica na mesma pasta do original.' }
+        'small' { 'O vídeo é comprimido para caber no tamanho escolhido (vídeos longos ficam com imagem menor). Sai uma cópia "(menor)" em MP4, na mesma pasta; o original não muda. Pode levar alguns minutos.' }
         default { 'MP4 funciona em qualquer celular, TV e computador. O arquivo novo fica na mesma pasta do original.' }
     }
 }
-foreach ($k in @('ConvMp4', 'ConvMp3', 'ConvM4a', 'ConvWav')) { $ui[$k].Add_Checked({ Update-ConvFmtUi }) }
+foreach ($k in @('ConvMp4', 'ConvMp3', 'ConvM4a', 'ConvWav', 'ConvSmall')) { $ui[$k].Add_Checked({ Update-ConvFmtUi }) }
+$ui.ConvSize.Add_SelectionChanged({
+    $v = if ($ui.ConvSize.SelectedIndex -eq 4) { 'Visible' } else { 'Collapsed' }
+    $ui.ConvSizeMB.Visibility = $v; $ui.ConvSizeMBLabel.Visibility = $v
+})
+function Get-ConvSizeMB {
+    $i = [Math]::Max(0, $ui.ConvSize.SelectedIndex)
+    if ($i -lt 4) { return @(16, 25, 50, 100)[$i] }
+    $v = 0.0
+    $t = $ui.ConvSizeMB.Text.Trim().Replace(',', '.')
+    if (-not [double]::TryParse($t, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$v) -or $v -lt 1 -or $v -gt 4000) { return 0 }
+    return $v
+}
 function Set-ConvBusy([bool]$b) {
     $script:convBusy = $b
     $ui.ConvBtn.IsEnabled = -not $b
@@ -6585,18 +6675,29 @@ function Start-Conversion {
     if (-not (Test-Path -LiteralPath (Join-Path $Tools 'ffmpeg.exe'))) { [void](Show-Msg 'O FFmpeg ainda está sendo baixado. Espere aparecer "Tudo pronto" no canto de baixo do menu e tente de novo.'); return }
     $fmt = Get-ConvFmt
     $br = @(320, 192, 128)[[Math]::Max(0, $ui.ConvBr.SelectedIndex)]
+    $mb = 0
+    if ($fmt -eq 'small') {
+        $mb = Get-ConvSizeMB
+        if (-not $mb) { [void](Show-Msg 'Digite o tamanho máximo em MB (um número, como 10).'); return }
+        if (-not @($script:convItems | Where-Object { [IO.Path]::GetExtension($_.Path).ToLower() -notin $ConvAudioExt }).Count) { [void](Show-Msg 'Para diminuir, adicione vídeos (MP4, MKV, MOV...). Músicas não entram nessa opção.'); return }
+    }
     $items = @()
     foreach ($r in @($script:convItems)) {
         $dir = [IO.Path]::GetDirectoryName($r.Path)
         $base = [IO.Path]::GetFileNameWithoutExtension($r.Path)
-        if ([IO.Path]::GetExtension($r.Path).ToLower() -eq ".$fmt") { $base += ' (convertido)' }
-        $items += @{ In = $r.Path; Out = (Get-FreePath $dir $base ".$fmt") }
+        if ($fmt -eq 'small') {
+            if ([IO.Path]::GetExtension($r.Path).ToLower() -in $ConvAudioExt) { Set-ConvRowState $r.Path 'não é vídeo'; continue }
+            $items += @{ In = $r.Path; Out = (Get-FreePath $dir "$base (menor)" '.mp4') }
+        } else {
+            if ([IO.Path]::GetExtension($r.Path).ToLower() -eq ".$fmt") { $base += ' (convertido)' }
+            $items += @{ In = $r.Path; Out = (Get-FreePath $dir $base ".$fmt") }
+        }
         Set-ConvRowState $r.Path 'na fila'
     }
     $script:convCtl = [hashtable]::Synchronized(@{ Cancel = $false; Proc = $null })
     Set-ConvBusy $true
     $ui.ConvStatus.Text = 'Começando...'
-    Start-Bg $JobConv @{ Items = $items; Fmt = $fmt; Br = $br; Ctl = $script:convCtl } 'conv'
+    Start-Bg $JobConv @{ Items = $items; Fmt = $fmt; Br = $br; Mb = $mb; Ctl = $script:convCtl } 'conv'
 }
 function Handle-ConvProg($m) {
     $ui.ConvProgress.Value = (([double]$m.I - 1) * 100 + [double]$m.Pct) / [Math]::Max(1, [double]$m.N)
@@ -6607,9 +6708,12 @@ function Handle-ConvDone($m) {
     Set-ConvBusy $false
     $ok = @($m.Res | Where-Object { $_.Ok })
     $bad = @($m.Res | Where-Object { -not $_.Ok })
-    foreach ($r in $ok) { Set-ConvRowState $r.In '✔ pronto' }
+    foreach ($r in $ok) { Set-ConvRowState $r.In $(if ($r.Skip) { 'já cabia' } elseif ($r.Para) { "✔ $(Format-Size $r.De) → $(Format-Size $r.Para)" } else { '✔ pronto' }) }
     foreach ($r in $bad) { Set-ConvRowState $r.In $(if ($m.Cancel) { 'cancelado' } else { '⚠ erro' }) }
+    $pulados = @($ok | Where-Object { $_.Skip }).Count
+    $ok = @($ok | Where-Object { -not $_.Skip })
     $txt = if ($m.Cancel) { "Conversão cancelada. $($ok.Count) arquivo(s) ficaram prontos." } elseif ($bad.Count -eq 0) { "✔  Pronto! $($ok.Count) arquivo(s) convertido(s), na mesma pasta dos originais." } else { "$($ok.Count) arquivo(s) convertido(s), $($bad.Count) com erro." }
+    if ($pulados -gt 0) { $txt += "`n$pulados vídeo(s) já cabiam no tamanho escolhido e ficaram como estavam." }
     if (-not $m.Cancel) { foreach ($r in $bad) { $txt += "`n⚠  $([IO.Path]::GetFileName($r.In)): $($r.Msg)" } }
     $ui.ConvStatus.Text = $txt
     if ($ok.Count -gt 0) { $script:convLast = $ok[-1].Out; $ui.ConvOpenBtn.Visibility = 'Visible' }
@@ -6815,7 +6919,7 @@ if ($script:Cfg.SchedAt) {
 $CtxGroups = [ordered]@{
     pdf   = @{ Ext = @('.pdf'); Itens = @(@('01', 'pdf-juntar', 'Juntar PDFs'), @('02', 'pdf-editar', 'Editar páginas (girar, apagar, reordenar)'), @('03', 'pdf-separar', 'Separar páginas'), @('04', 'pdf-numerar', "Numerar páginas e marca d'água"), @('05', 'pdf-imagens', 'Transformar em imagens'), @('06', 'pdf-senha', 'Colocar ou tirar senha')) }
     img   = @{ Ext = @('.jpg', '.jpeg', '.png', '.bmp', '.gif', '.tif', '.tiff', '.jfif'); Itens = @(@('01', 'img-pdf', 'Converter em PDF'), @('02', 'pdf-juntar', 'Juntar com PDFs')) }
-    media = @{ Ext = $ConvExt; Itens = @(, @('01', 'converter', 'Converter vídeo ou áudio')) }
+    media = @{ Ext = $ConvExt; Itens = @(@('01', 'converter', 'Converter vídeo ou áudio'), @('02', 'conv-menor', 'Diminuir vídeo (WhatsApp, e-mail)')) }
 }
 function Set-ContextMenu([bool]$on) {
     $hk = [Microsoft.Win32.Registry]::CurrentUser
@@ -6863,6 +6967,7 @@ function Open-WithAction([string]$a, [string[]]$files) {
         'pdf-senha'   { $ui.NavPdf.IsChecked = $true; $ui.PdfModeLock.IsChecked = $true; $script:pdfLockSrc = $files[0]; $ui.PdfLockFile.Text = $files[0] }
         'img-pdf'     { $ui.NavPdf.IsChecked = $true; $ui.PdfModeImg.IsChecked = $true; [void](Add-PdfListFiles $script:pdfImgs $files $PdfImgExt) }
         'converter'   { $ui.NavConv.IsChecked = $true; Add-ConvFiles $files }
+        'conv-menor'  { $ui.NavConv.IsChecked = $true; $ui.ConvSmall.IsChecked = $true; Add-ConvFiles $files }
     }
 }
 function Process-Inbox {
@@ -6901,6 +7006,7 @@ $PaletteItems = @(
     New-PItem 0xE72E 'Colocar ou tirar senha do PDF' 'PDF' 'senha proteger desbloquear pdf' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeLock.IsChecked = $true }
     New-PItem 0xE714 'Converter vídeo para MP4' 'Converter' 'converter video mp4 mkv avi mov' { $ui.NavConv.IsChecked = $true; $ui.ConvMp4.IsChecked = $true }
     New-PItem 0xEC4F 'Extrair o áudio em MP3' 'Converter' 'converter mp3 audio musica som' { $ui.NavConv.IsChecked = $true; $ui.ConvMp3.IsChecked = $true }
+    New-PItem 0xE8C6 'Diminuir vídeo para WhatsApp ou e-mail' 'Converter' 'diminuir reduzir comprimir compactar video tamanho whatsapp email gmail mb' { $ui.NavConv.IsChecked = $true; $ui.ConvSmall.IsChecked = $true }
     New-PItem 0xE7F6 'Converter para M4A' 'Converter' 'converter m4a audio aac' { $ui.NavConv.IsChecked = $true; $ui.ConvM4a.IsChecked = $true }
     New-PItem 0xE767 'Converter para WAV' 'Converter' 'converter wav audio' { $ui.NavConv.IsChecked = $true; $ui.ConvWav.IsChecked = $true }
     New-PItem 0xE7F4 'Onde assistir' 'Onde assistir' 'netflix streaming filme serie anime' { $ui.NavWatch.IsChecked = $true }
@@ -7240,10 +7346,32 @@ if ($SelfTest) {
             $falhou = $false; try { Convert-Media (Join-Path $d 'saida.mp3') (Join-Path $d 'x.mp3') 'mp3' 192 @{ Cancel = $true; Proc = $null } $null } catch { $falhou = $true }
             if (-not $falhou) { throw 'cancelar não funcionou' }
             $script:selfLog.Add("INFO  conversor: $($pcts.Count) avisos de andamento")
+            # Diminuir: vídeo "pesado" (com chuvisco) de ~3 MB para 1 MB
+            $pesado = Join-Path $d 'pesado.mp4'
+            [void](Start-Process -FilePath (Join-Path $Tools 'ffmpeg.exe') -ArgumentList @('-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30,noise=alls=60:allf=t', '-f', 'lavfi', '-i', 'sine=frequency=330:duration=8', '-t', '8', '-c:v', 'libx264', '-b:v', '4M', '-c:a', 'aac', "`"$pesado`"") -WindowStyle Hidden -PassThru -Wait)
+            $antes = (Get-Item -LiteralPath $pesado).Length
+            if ($antes -lt 2MB) { throw "vídeo de teste ficou pequeno demais ($antes)" }
+            $menor = Join-Path $d 'pesado (menor).mp4'
+            $pc2 = New-Object System.Collections.Generic.List[int]
+            $tam = Compress-Video $pesado $menor 1 $null { param($x) $pc2.Add($x) }
+            if ($tam -gt 1MB -or (Get-Item -LiteralPath $menor).Length -gt 1MB) { throw "não ficou abaixo de 1 MB: $tam" }
+            if ($tam -lt 300KB) { throw "ficou pequeno demais: $tam" }
+            if ((Get-MediaSeconds $menor) -lt 7) { throw 'o vídeo diminuído ficou curto' }
+            if (($pc2 | Measure-Object -Maximum).Maximum -lt 60) { throw 'o andamento não passou da metade' }
+            $longo = $false; try { [void](Compress-Video $pesado (Join-Path $d 'x.mp4') 0.05 $null $null) } catch { $longo = "$_" -match 'longo demais' }
+            if (-not $longo) { throw 'não avisou que não cabe' }
+            $script:selfLog.Add("INFO  diminuir: $([math]::Round($antes / 1KB)) KB -> $([math]::Round($tam / 1KB)) KB")
             $ui.NavConv.IsChecked = $true
             $txt = Join-Path $d 'nota.txt'; [IO.File]::WriteAllText($txt, 'x')
             Add-ConvFiles @($src, $txt, (Join-Path $d 'saida.mp3'))
             if ($script:convItems.Count -ne 2) { throw "lista do conversor com $($script:convItems.Count) itens" }
+            $ui.ConvSmall.IsChecked = $true
+            if ($ui.ConvSizeRow.Visibility -ne 'Visible') { throw 'tamanho máximo não apareceu' }
+            $ui.ConvSize.SelectedIndex = 4; $ui.ConvSizeMB.Text = '7,5'
+            if ((Get-ConvSizeMB) -ne 7.5) { throw "tamanho digitado: $(Get-ConvSizeMB)" }
+            $ui.ConvSize.SelectedIndex = 1
+            if ((Get-ConvSizeMB) -ne 25) { throw 'tamanho do Gmail errado' }
+            $ui.ConvSize.SelectedIndex = 0
             $ui.ConvMp3.IsChecked = $true
             if ($ui.ConvBrRow.Visibility -ne 'Visible') { throw 'qualidade do MP3 não apareceu' }
             Set-ConvBusy $true

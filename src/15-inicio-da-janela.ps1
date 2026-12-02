@@ -273,10 +273,32 @@ if ($SelfTest) {
             $falhou = $false; try { Convert-Media (Join-Path $d 'saida.mp3') (Join-Path $d 'x.mp3') 'mp3' 192 @{ Cancel = $true; Proc = $null } $null } catch { $falhou = $true }
             if (-not $falhou) { throw 'cancelar não funcionou' }
             $script:selfLog.Add("INFO  conversor: $($pcts.Count) avisos de andamento")
+            # Diminuir: vídeo "pesado" (com chuvisco) de ~3 MB para 1 MB
+            $pesado = Join-Path $d 'pesado.mp4'
+            [void](Start-Process -FilePath (Join-Path $Tools 'ffmpeg.exe') -ArgumentList @('-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30,noise=alls=60:allf=t', '-f', 'lavfi', '-i', 'sine=frequency=330:duration=8', '-t', '8', '-c:v', 'libx264', '-b:v', '4M', '-c:a', 'aac', "`"$pesado`"") -WindowStyle Hidden -PassThru -Wait)
+            $antes = (Get-Item -LiteralPath $pesado).Length
+            if ($antes -lt 2MB) { throw "vídeo de teste ficou pequeno demais ($antes)" }
+            $menor = Join-Path $d 'pesado (menor).mp4'
+            $pc2 = New-Object System.Collections.Generic.List[int]
+            $tam = Compress-Video $pesado $menor 1 $null { param($x) $pc2.Add($x) }
+            if ($tam -gt 1MB -or (Get-Item -LiteralPath $menor).Length -gt 1MB) { throw "não ficou abaixo de 1 MB: $tam" }
+            if ($tam -lt 300KB) { throw "ficou pequeno demais: $tam" }
+            if ((Get-MediaSeconds $menor) -lt 7) { throw 'o vídeo diminuído ficou curto' }
+            if (($pc2 | Measure-Object -Maximum).Maximum -lt 60) { throw 'o andamento não passou da metade' }
+            $longo = $false; try { [void](Compress-Video $pesado (Join-Path $d 'x.mp4') 0.05 $null $null) } catch { $longo = "$_" -match 'longo demais' }
+            if (-not $longo) { throw 'não avisou que não cabe' }
+            $script:selfLog.Add("INFO  diminuir: $([math]::Round($antes / 1KB)) KB -> $([math]::Round($tam / 1KB)) KB")
             $ui.NavConv.IsChecked = $true
             $txt = Join-Path $d 'nota.txt'; [IO.File]::WriteAllText($txt, 'x')
             Add-ConvFiles @($src, $txt, (Join-Path $d 'saida.mp3'))
             if ($script:convItems.Count -ne 2) { throw "lista do conversor com $($script:convItems.Count) itens" }
+            $ui.ConvSmall.IsChecked = $true
+            if ($ui.ConvSizeRow.Visibility -ne 'Visible') { throw 'tamanho máximo não apareceu' }
+            $ui.ConvSize.SelectedIndex = 4; $ui.ConvSizeMB.Text = '7,5'
+            if ((Get-ConvSizeMB) -ne 7.5) { throw "tamanho digitado: $(Get-ConvSizeMB)" }
+            $ui.ConvSize.SelectedIndex = 1
+            if ((Get-ConvSizeMB) -ne 25) { throw 'tamanho do Gmail errado' }
+            $ui.ConvSize.SelectedIndex = 0
             $ui.ConvMp3.IsChecked = $true
             if ($ui.ConvBrRow.Visibility -ne 'Visible') { throw 'qualidade do MP3 não apareceu' }
             Set-ConvBusy $true

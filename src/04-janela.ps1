@@ -1227,7 +1227,20 @@ try {
                 <RadioButton x:Name="ConvMp3" Style="{StaticResource TabChip}" Tag="&#xEC4F;" Content="MP3 (só o áudio)"/>
                 <RadioButton x:Name="ConvM4a" Style="{StaticResource TabChip}" Tag="&#xE7F6;" Content="M4A (só o áudio)"/>
                 <RadioButton x:Name="ConvWav" Style="{StaticResource TabChip}" Tag="&#xE767;" Content="WAV (sem compressão)"/>
+                <RadioButton x:Name="ConvSmall" Style="{StaticResource TabChip}" Tag="&#xE8C6;" Content="Diminuir vídeo (WhatsApp, e-mail)"/>
               </WrapPanel>
+              <StackPanel x:Name="ConvSizeRow" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
+                <TextBlock Text="Tamanho máximo:" VerticalAlignment="Center"/>
+                <ComboBox x:Name="ConvSize" Width="300" Margin="10,0,0,0">
+                  <ComboBoxItem Content="16 MB (bem leve, bom para WhatsApp)" IsSelected="True"/>
+                  <ComboBoxItem Content="25 MB (anexo de e-mail no Gmail)"/>
+                  <ComboBoxItem Content="50 MB"/>
+                  <ComboBoxItem Content="100 MB"/>
+                  <ComboBoxItem Content="Outro tamanho..."/>
+                </ComboBox>
+                <TextBox x:Name="ConvSizeMB" Style="{StaticResource SmallInput}" Width="60" Margin="10,0,0,0" Text="10" HorizontalContentAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+                <TextBlock x:Name="ConvSizeMBLabel" Text="MB" VerticalAlignment="Center" Margin="6,0,0,0" Visibility="Collapsed"/>
+              </StackPanel>
               <StackPanel x:Name="ConvBrRow" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
                 <TextBlock Text="Qualidade do áudio:" VerticalAlignment="Center"/>
                 <ComboBox x:Name="ConvBr" Width="240" Margin="10,0,0,0">

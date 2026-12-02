@@ -59,7 +59,7 @@ if ($script:Cfg.SchedAt) {
 $CtxGroups = [ordered]@{
     pdf   = @{ Ext = @('.pdf'); Itens = @(@('01', 'pdf-juntar', 'Juntar PDFs'), @('02', 'pdf-editar', 'Editar páginas (girar, apagar, reordenar)'), @('03', 'pdf-separar', 'Separar páginas'), @('04', 'pdf-numerar', "Numerar páginas e marca d'água"), @('05', 'pdf-imagens', 'Transformar em imagens'), @('06', 'pdf-senha', 'Colocar ou tirar senha')) }
     img   = @{ Ext = @('.jpg', '.jpeg', '.png', '.bmp', '.gif', '.tif', '.tiff', '.jfif'); Itens = @(@('01', 'img-pdf', 'Converter em PDF'), @('02', 'pdf-juntar', 'Juntar com PDFs')) }
-    media = @{ Ext = $ConvExt; Itens = @(, @('01', 'converter', 'Converter vídeo ou áudio')) }
+    media = @{ Ext = $ConvExt; Itens = @(@('01', 'converter', 'Converter vídeo ou áudio'), @('02', 'conv-menor', 'Diminuir vídeo (WhatsApp, e-mail)')) }
 }
 function Set-ContextMenu([bool]$on) {
     $hk = [Microsoft.Win32.Registry]::CurrentUser
@@ -107,6 +107,7 @@ function Open-WithAction([string]$a, [string[]]$files) {
         'pdf-senha'   { $ui.NavPdf.IsChecked = $true; $ui.PdfModeLock.IsChecked = $true; $script:pdfLockSrc = $files[0]; $ui.PdfLockFile.Text = $files[0] }
         'img-pdf'     { $ui.NavPdf.IsChecked = $true; $ui.PdfModeImg.IsChecked = $true; [void](Add-PdfListFiles $script:pdfImgs $files $PdfImgExt) }
         'converter'   { $ui.NavConv.IsChecked = $true; Add-ConvFiles $files }
+        'conv-menor'  { $ui.NavConv.IsChecked = $true; $ui.ConvSmall.IsChecked = $true; Add-ConvFiles $files }
     }
 }
 function Process-Inbox {
@@ -145,6 +146,7 @@ $PaletteItems = @(
     New-PItem 0xE72E 'Colocar ou tirar senha do PDF' 'PDF' 'senha proteger desbloquear pdf' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeLock.IsChecked = $true }
     New-PItem 0xE714 'Converter vídeo para MP4' 'Converter' 'converter video mp4 mkv avi mov' { $ui.NavConv.IsChecked = $true; $ui.ConvMp4.IsChecked = $true }
     New-PItem 0xEC4F 'Extrair o áudio em MP3' 'Converter' 'converter mp3 audio musica som' { $ui.NavConv.IsChecked = $true; $ui.ConvMp3.IsChecked = $true }
+    New-PItem 0xE8C6 'Diminuir vídeo para WhatsApp ou e-mail' 'Converter' 'diminuir reduzir comprimir compactar video tamanho whatsapp email gmail mb' { $ui.NavConv.IsChecked = $true; $ui.ConvSmall.IsChecked = $true }
     New-PItem 0xE7F6 'Converter para M4A' 'Converter' 'converter m4a audio aac' { $ui.NavConv.IsChecked = $true; $ui.ConvM4a.IsChecked = $true }
     New-PItem 0xE767 'Converter para WAV' 'Converter' 'converter wav audio' { $ui.NavConv.IsChecked = $true; $ui.ConvWav.IsChecked = $true }
     New-PItem 0xE7F4 'Onde assistir' 'Onde assistir' 'netflix streaming filme serie anime' { $ui.NavWatch.IsChecked = $true }

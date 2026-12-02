@@ -677,12 +677,12 @@ function Get-ConvArgs([string]$in, [string]$out, [string]$fmt, [int]$br) {
     return ($a + @($out))
 }
 # Converte um arquivo; $onPct recebe a porcentagem; $ctl.Cancel = $true interrompe
-function Convert-Media([string]$in, [string]$out, [string]$fmt, [int]$br, $ctl, [scriptblock]$onPct) {
+# Roda o FFmpeg lendo o andamento; $onPct recebe 0-100 (dentro do trecho de $from a $to)
+function Invoke-FfProgress([string[]]$a, [double]$dur, $ctl, [scriptblock]$onPct, [double]$from = 0, [double]$to = 100, [string]$out = '') {
     $ff = Join-Path $Tools 'ffmpeg.exe'
     if (-not (Test-Path -LiteralPath $ff)) { throw 'o FFmpeg ainda não foi baixado. Espere o programa terminar de preparar as ferramentas.' }
-    $dur = Get-MediaSeconds $in
     $psi = New-Object System.Diagnostics.ProcessStartInfo $ff
-    $psi.Arguments = (@(Get-ConvArgs $in $out $fmt $br | ForEach-Object { Quote-Arg $_ }) -join ' ')
+    $psi.Arguments = (@($a | ForEach-Object { Quote-Arg $_ }) -join ' ')
     $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
     $p = [System.Diagnostics.Process]::Start($psi)
@@ -692,18 +692,68 @@ function Convert-Media([string]$in, [string]$out, [string]$fmt, [int]$br, $ctl, 
         $l = $p.StandardOutput.ReadLine()
         if ($ctl -and $ctl.Cancel) { try { $p.Kill() } catch {}; break }
         if ($dur -gt 0 -and $l -match '^out_time_(?:us|ms)=(\d+)') {
-            $pct = [Math]::Min(99, [Math]::Round(([double]$matches[1] / 1000000) / $dur * 100))
-            if ($onPct) { & $onPct $pct }
+            $f = [Math]::Min(0.99, ([double]$matches[1] / 1000000) / $dur)
+            if ($onPct) { & $onPct ([Math]::Round($from + ($to - $from) * $f)) }
         }
     }
     $p.WaitForExit()
-    if ($ctl -and $ctl.Cancel) { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue; throw 'cancelado' }
+    if ($ctl -and $ctl.Cancel) { if ($out) { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }; throw 'cancelado' }
     if ($p.ExitCode -ne 0) {
-        Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue
-        $e = @("$($errTask.Result)" -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)[0]
-        if ("$($errTask.Result)" -match 'matches no streams|does not contain any stream|Output file .* does not contain') { throw 'esse arquivo não tem áudio para converter' }
+        if ($out) { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }
+        $txt = "$($errTask.Result)"
+        $e = @($txt -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)[0]
+        if ($txt -match 'matches no streams|does not contain any stream|Output file .* does not contain') { throw 'esse arquivo não tem o que converter (sem áudio ou sem vídeo)' }
         throw "o FFmpeg não conseguiu converter ($e)"
     }
+}
+function Convert-Media([string]$in, [string]$out, [string]$fmt, [int]$br, $ctl, [scriptblock]$onPct) {
+    $dur = Get-MediaSeconds $in
+    Invoke-FfProgress (Get-ConvArgs $in $out $fmt $br) $dur $ctl $onPct 0 100 $out
+}
+function Get-VideoHeight([string]$f) {
+    $fp = Join-Path $Tools 'ffprobe.exe'
+    if (-not (Test-Path -LiteralPath $fp)) { return 0 }
+    try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo $fp
+        $psi.Arguments = "-v error -select_streams v:0 -show_entries stream=height -of csv=p=0 $(Quote-Arg $f)"
+        $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true
+        $p = [System.Diagnostics.Process]::Start($psi)
+        $o = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
+        $v = 0; if ([int]::TryParse(($o.Trim() -split "`r?`n")[0], [ref]$v)) { return $v }
+    } catch {}
+    return 0
+}
+# Diminui um vídeo para caber em $mb megabytes (duas passadas do x264, para acertar o tamanho)
+function Compress-Video([string]$in, [string]$out, [double]$mb, $ctl, [scriptblock]$onPct) {
+    $dur = Get-MediaSeconds $in
+    if ($dur -le 0) { throw 'não consegui ler a duração do vídeo' }
+    $h = Get-VideoHeight $in
+    if ($h -le 0) { throw 'esse arquivo não parece ser um vídeo' }
+    $alvo = $mb * 1024 * 1024 * 8 * 0.94
+    $abr = if ($alvo / $dur -lt 400000) { 64 } else { 96 }
+    $vbr = [Math]::Floor(($alvo / $dur - $abr * 1000) / 1000)
+    if ($vbr -lt 80) {
+        $min = [Math]::Ceiling((($abr + 80) * 1000 * $dur) / (8 * 1024 * 1024 * 0.94))
+        throw "o vídeo é longo demais para caber em $mb MB com qualidade aceitável. Escolha pelo menos $min MB."
+    }
+    # Quanto menos espaço, menor a imagem (fica mais nítido do que espremer em alta resolução)
+    $alt = if ($vbr -lt 350) { 360 } elseif ($vbr -lt 700) { 480 } elseif ($vbr -lt 1500) { 720 } else { 1080 }
+    $alt = [Math]::Min($alt, $h)
+    $vf = "scale=-2:$alt"
+    $log = Join-Path ([IO.Path]::GetTempPath()) ('harry-2pass-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    try {
+        for ($tent = 1; $tent -le 2; $tent++) {
+            $comum = @('-map', '0:v:0', '-c:v', 'libx264', '-preset', 'medium', '-b:v', "$($vbr)k", '-maxrate', "$([int]($vbr * 1.5))k", '-bufsize', "$([int]($vbr * 2))k", '-vf', $vf, '-pix_fmt', 'yuv420p', '-passlogfile', $log)
+            Invoke-FfProgress (@('-y', '-hide_banner', '-nostats', '-progress', 'pipe:1', '-i', $in) + $comum + @('-pass', '1', '-an', '-f', 'null', 'NUL')) $dur $ctl $onPct 0 45
+            Invoke-FfProgress (@('-y', '-hide_banner', '-nostats', '-progress', 'pipe:1', '-i', $in) + $comum + @('-pass', '2', '-map', '0:a:0?', '-c:a', 'aac', '-b:a', "$($abr)k", '-movflags', '+faststart', $out)) $dur $ctl $onPct 45 100 $out
+            $tam = (Get-Item -LiteralPath $out).Length
+            if ($tam -le $mb * 1024 * 1024) { return $tam }
+            # Passou um pouco do limite: tenta de novo com menos
+            $vbr = [Math]::Floor($vbr * ($mb * 1024 * 1024) / $tam * 0.92)
+            if ($vbr -lt 60) { break }
+        }
+        throw "não consegui deixar o vídeo com menos de $mb MB. Escolha um tamanho maior."
+    } finally { Get-ChildItem -Path "$log*" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue }
 }
 
 # ---------- PDF: páginas viram imagens ----------
