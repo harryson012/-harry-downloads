@@ -11,9 +11,13 @@ param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest)
 $script:t0 = [Diagnostics.Stopwatch]::StartNew()
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.12.0'
+$AppVersion = '1.12.1'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.12.1' = @(
+        'Ferramentas de PDF: a opção "JPG e PNG em PDF" converte imagens em um PDF só ou em um PDF para cada imagem.',
+        'Em "Juntar", dá para misturar PDFs com imagens JPG e PNG: as imagens viram páginas.'
+    )
     '1.12.0' = @(
         'Nova aba Ferramentas de PDF: junte vários PDFs em um, separe páginas e transforme fotos em PDF.',
         'Edite as páginas vendo as miniaturas: gire, mude de ordem ou apague.',

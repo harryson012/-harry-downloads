@@ -57,7 +57,8 @@ function Add-PdfListFiles($coll, [string[]]$paths, [string[]]$exts) {
         if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { continue }
         if ([IO.Path]::GetExtension($f).ToLower() -notin $exts) { $ign++; continue }
         $sz = (Get-Item -LiteralPath $f).Length
-        $coll.Add([pscustomobject]@{ Path = $f; Texto = "$([IO.Path]::GetFileName($f))   ($(Format-Size $sz))" })
+        $ico = if ([IO.Path]::GetExtension($f).ToLower() -eq '.pdf') { [string][char]0xEA90 } else { [string][char]0xEB9F }
+        $coll.Add([pscustomobject]@{ Path = $f; Ico = $ico; Texto = "$([IO.Path]::GetFileName($f))   ($(Format-Size $sz))" })
     }
     return $ign
 }
@@ -68,11 +69,11 @@ function Move-PdfListItem($lb, $coll, [int]$dir) {
     if ($j -lt 0 -or $j -ge $coll.Count) { return }
     $coll.Move($i, $j); $lb.SelectedIndex = $j
 }
-function Pick-Pdf([string]$title, [switch]$Multi, [switch]$Images) {
+function Pick-Pdf([string]$title, [switch]$Multi, [switch]$Images, [switch]$Mixed) {
     $dlg = New-Object Microsoft.Win32.OpenFileDialog
     $dlg.Title = $title
     $dlg.Multiselect = [bool]$Multi
-    $dlg.Filter = if ($Images) { 'Fotos e imagens|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.jfif|Todos os arquivos|*.*' } else { 'Arquivos PDF (*.pdf)|*.pdf' }
+    $dlg.Filter = if ($Mixed) { 'PDF e imagens (PDF, JPG, PNG)|*.pdf;*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.jfif|Arquivos PDF (*.pdf)|*.pdf|Imagens JPG e PNG|*.jpg;*.jpeg;*.png' } elseif ($Images) { 'Imagens (JPG, PNG, BMP, GIF, TIFF)|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.jfif|Só JPG|*.jpg;*.jpeg;*.jfif|Só PNG|*.png' } else { 'Arquivos PDF (*.pdf)|*.pdf' }
     if ($dlg.ShowDialog($win)) { return @($dlg.FileNames) }
     return @()
 }
@@ -102,11 +103,12 @@ function Handle-PdfDone($m) {
         'split'  { "✔  Pronto! $n arquivo(s) criados na pasta: $($m.Out)" }
         'pages'  { "✔  Pronto! PDF editado salvo em: $($m.Out)" }
         'images' { "✔  Pronto! PDF criado em: $($m.Out)" }
+        'imageseach' { "✔  Pronto! $n PDF(s) criados ao lado das imagens, na pasta: $($m.Out)" }
         'lock'   { "✔  Pronto! Cópia com senha salva em: $($m.Out)" }
         'unlock' { "✔  Pronto! Cópia sem senha salva em: $($m.Out)" }
         default  { '✔  Pronto!' }
     }
-    if ($m.Op -eq 'split') { Set-Btn $ui.PdfOpenBtn 0xE838 'Abrir a pasta'; $ui.PdfFolderBtn.Visibility = 'Collapsed' }
+    if ($m.Op -in @('split', 'imageseach')) { Set-Btn $ui.PdfOpenBtn 0xE838 'Abrir a pasta'; $ui.PdfFolderBtn.Visibility = 'Collapsed' }
     else { Set-Btn $ui.PdfOpenBtn 0xE8E5 'Abrir PDF'; $ui.PdfFolderBtn.Visibility = 'Visible' }
     $ui.PdfDoneBtns.Visibility = 'Visible'
     $script:pdfLastOut = $m.Out
@@ -115,28 +117,30 @@ $ui.PdfOpenBtn.Add_Click({ if ($script:pdfLastOut) { try { Start-Process -FilePa
 $ui.PdfFolderBtn.Add_Click({ if ($script:pdfLastOut) { try { Start-Process -FilePath 'explorer.exe' -ArgumentList "/select,`"$($script:pdfLastOut)`"" } catch {} } })
 
 # Juntar
-$ui.PdfMergeAddBtn.Add_Click({ [void](Add-PdfListFiles $script:pdfMerge (Pick-Pdf 'Escolha os PDFs para juntar' -Multi) @('.pdf')) })
+$ui.PdfMergeAddBtn.Add_Click({ [void](Add-PdfListFiles $script:pdfMerge (Pick-Pdf 'Escolha os PDFs e imagens para juntar' -Multi -Mixed) (@('.pdf') + $PdfImgExt)) })
 $ui.PdfMergeUpBtn.Add_Click({ Move-PdfListItem $ui.PdfMergeList $script:pdfMerge -1 })
 $ui.PdfMergeDownBtn.Add_Click({ Move-PdfListItem $ui.PdfMergeList $script:pdfMerge 1 })
 $ui.PdfMergeRemoveBtn.Add_Click({ $x = $ui.PdfMergeList.SelectedItem; if ($x) { [void]$script:pdfMerge.Remove($x) } })
 $ui.PdfMergeClearBtn.Add_Click({ $script:pdfMerge.Clear() })
 $ui.PdfMergeBtn.Add_Click({
-    if ($script:pdfMerge.Count -lt 2) { [void](Show-Msg 'Adicione pelo menos 2 PDFs para juntar.'); return }
+    if ($script:pdfMerge.Count -lt 2) { [void](Show-Msg 'Adicione pelo menos 2 arquivos (PDFs ou imagens) para juntar.'); return }
     $f = @($script:pdfMerge | ForEach-Object { $_.Path })
     $out = Get-FreePath ([IO.Path]::GetDirectoryName($f[0])) 'PDFs juntos' '.pdf'
     Start-PdfOp 'merge' $f $out @{}
 })
 
 # Fotos em PDF
-$ui.PdfImgAddBtn.Add_Click({ [void](Add-PdfListFiles $script:pdfImgs (Pick-Pdf 'Escolha as fotos' -Multi -Images) $PdfImgExt) })
+$ui.PdfImgAddBtn.Add_Click({ [void](Add-PdfListFiles $script:pdfImgs (Pick-Pdf 'Escolha as imagens JPG ou PNG' -Multi -Images) $PdfImgExt) })
 $ui.PdfImgUpBtn.Add_Click({ Move-PdfListItem $ui.PdfImgList $script:pdfImgs -1 })
 $ui.PdfImgDownBtn.Add_Click({ Move-PdfListItem $ui.PdfImgList $script:pdfImgs 1 })
 $ui.PdfImgRemoveBtn.Add_Click({ $x = $ui.PdfImgList.SelectedItem; if ($x) { [void]$script:pdfImgs.Remove($x) } })
 $ui.PdfImgClearBtn.Add_Click({ $script:pdfImgs.Clear() })
 $ui.PdfImgBtn.Add_Click({
-    if ($script:pdfImgs.Count -lt 1) { [void](Show-Msg 'Adicione pelo menos uma foto.'); return }
+    if ($script:pdfImgs.Count -lt 1) { [void](Show-Msg 'Adicione pelo menos uma imagem JPG ou PNG.'); return }
     $f = @($script:pdfImgs | ForEach-Object { $_.Path })
-    $out = Get-FreePath ([IO.Path]::GetDirectoryName($f[0])) 'Fotos em PDF' '.pdf'
+    if ($ui.PdfImgEach.IsChecked) { Start-PdfOp 'imageseach' $f ([IO.Path]::GetDirectoryName($f[0])) @{}; return }
+    $nome = if ($f.Count -eq 1) { [IO.Path]::GetFileNameWithoutExtension($f[0]) } else { 'Imagens em PDF' }
+    $out = Get-FreePath ([IO.Path]::GetDirectoryName($f[0])) $nome '.pdf'
     Start-PdfOp 'images' $f $out @{}
 })
 
@@ -274,7 +278,8 @@ $ui.PdfDrop.Add_Drop({
     if (-not $f) { return }
     $pdfs = @($f | Where-Object { [IO.Path]::GetExtension($_).ToLower() -eq '.pdf' })
     $imgs = @($f | Where-Object { [IO.Path]::GetExtension($_).ToLower() -in $PdfImgExt })
-    if ($imgs.Count -gt 0 -and $pdfs.Count -eq 0) { $ui.PdfModeImg.IsChecked = $true; [void](Add-PdfListFiles $script:pdfImgs $imgs $PdfImgExt); return }
+    if ($imgs.Count -gt 0 -and $pdfs.Count -eq 0 -and -not $ui.PdfModeMerge.IsChecked) { $ui.PdfModeImg.IsChecked = $true; [void](Add-PdfListFiles $script:pdfImgs $imgs $PdfImgExt); return }
+    if ($ui.PdfModeMerge.IsChecked -or ($imgs.Count -gt 0 -and $pdfs.Count -gt 0)) { $ui.PdfModeMerge.IsChecked = $true; [void](Add-PdfListFiles $script:pdfMerge @($f | Where-Object { [IO.Path]::GetExtension($_).ToLower() -in (@('.pdf') + $PdfImgExt) }) (@('.pdf') + $PdfImgExt)); return }
     if ($pdfs.Count -eq 0) { return }
     if ($ui.PdfModeSplit.IsChecked) { Set-SplitFile $pdfs[0] }
     elseif ($ui.PdfModeEdit.IsChecked) { Load-PdfEdit $pdfs[0] }

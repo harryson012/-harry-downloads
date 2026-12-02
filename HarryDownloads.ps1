@@ -11,9 +11,13 @@ param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest)
 $script:t0 = [Diagnostics.Stopwatch]::StartNew()
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.12.0'
+$AppVersion = '1.12.1'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.12.1' = @(
+        'Ferramentas de PDF: a opção "JPG e PNG em PDF" converte imagens em um PDF só ou em um PDF para cada imagem.',
+        'Em "Juntar", dá para misturar PDFs com imagens JPG e PNG: as imagens viram páginas.'
+    )
     '1.12.0' = @(
         'Nova aba Ferramentas de PDF: junte vários PDFs em um, separe páginas e transforme fotos em PDF.',
         'Edite as páginas vendo as miniaturas: gire, mude de ordem ou apague.',
@@ -921,8 +925,20 @@ function Save-PdfThumbs([string]$src, [string]$dir, [int]$width, [scriptblock]$o
 function Invoke-PdfOp([string]$Op, [string[]]$Files, [string]$Out, $Opt) {
     switch ($Op) {
         'merge' {
-            Status 'Juntando os PDFs...' -1
-            Invoke-Qpdf (@('--empty', '--pages') + $Files + @('--', $Out)) | Out-Null
+            $tmps = @()
+            try {
+                $lista = @(foreach ($f in $Files) {
+                    if ([IO.Path]::GetExtension($f).ToLower() -eq '.pdf') { $f } else {
+                        # Imagem (JPG, PNG...) no meio: vira uma página antes de juntar
+                        $t = Join-Path ([IO.Path]::GetTempPath()) ("harry-img-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.pdf')
+                        New-ImagesPdf @($f) $t
+                        $tmps += $t
+                        $t
+                    }
+                })
+                Status 'Juntando os arquivos...' -1
+                Invoke-Qpdf (@('--empty', '--pages') + $lista + @('--', $Out)) | Out-Null
+            } finally { foreach ($t in $tmps) { Remove-Item -LiteralPath $t -Force -ErrorAction SilentlyContinue } }
             return @($Out)
         }
         'split' {
@@ -963,6 +979,19 @@ function Invoke-PdfOp([string]$Op, [string[]]$Files, [string]$Out, $Opt) {
         'images' {
             New-ImagesPdf $Files $Out
             return @($Out)
+        }
+        'imageseach' {
+            $feitos = @()
+            foreach ($f in $Files) {
+                $dir = [IO.Path]::GetDirectoryName($f)
+                $base = [IO.Path]::GetFileNameWithoutExtension($f)
+                $dest = Join-Path $dir "$base.pdf"
+                $k = 2
+                while (Test-Path -LiteralPath $dest) { $dest = Join-Path $dir "$base ($k).pdf"; $k++ }
+                New-ImagesPdf @($f) $dest
+                $feitos += $dest
+            }
+            return $feitos
         }
     }
     throw "tarefa de PDF desconhecida: $Op"
@@ -2594,17 +2623,17 @@ try {
             <RadioButton x:Name="PdfModeMerge" Style="{StaticResource TabChip}" Tag="&#xEA86;" Content="Juntar" IsChecked="True"/>
             <RadioButton x:Name="PdfModeSplit" Style="{StaticResource TabChip}" Tag="&#xE8C6;" Content="Separar"/>
             <RadioButton x:Name="PdfModeEdit" Style="{StaticResource TabChip}" Tag="&#xE7C3;" Content="Editar páginas"/>
-            <RadioButton x:Name="PdfModeImg" Style="{StaticResource TabChip}" Tag="&#xEB9F;" Content="Fotos em PDF"/>
+            <RadioButton x:Name="PdfModeImg" Style="{StaticResource TabChip}" Tag="&#xEB9F;" Content="JPG e PNG em PDF"/>
             <RadioButton x:Name="PdfModeLock" Style="{StaticResource TabChip}" Tag="&#xE72E;" Content="Senha"/>
           </WrapPanel>
 
           <!-- Juntar -->
           <Border x:Name="PdfMerge" Style="{StaticResource Card}" Margin="0,6,0,0">
             <StackPanel>
-              <TextBlock Text="Junte vários PDFs em um só" Style="{StaticResource Label}"/>
-              <TextBlock Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,0,0,10" Text="Adicione os arquivos (ou arraste para cá) e coloque na ordem que quiser. O primeiro da lista vem primeiro no PDF final."/>
+              <TextBlock Text="Junte vários PDFs (e imagens JPG ou PNG) em um só" Style="{StaticResource Label}"/>
+              <TextBlock Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,0,0,10" Text="Adicione os arquivos (ou arraste para cá) e coloque na ordem que quiser. O primeiro da lista vem primeiro no PDF final. Imagens JPG e PNG viram páginas."/>
               <ListBox x:Name="PdfMergeList" Height="150" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}" Background="Transparent" Foreground="{DynamicResource InkBrush}">
-                <ListBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal"><TextBlock Text="&#xEA90;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource SecFgBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding Texto}" VerticalAlignment="Center"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
+                <ListBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding Ico}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource SecFgBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding Texto}" VerticalAlignment="Center"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
               </ListBox>
               <WrapPanel Margin="0,10,0,0">
                 <Button x:Name="PdfMergeAddBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE710;" Content="Adicionar PDFs" Margin="0,0,8,8"/>
@@ -2685,19 +2714,21 @@ try {
           <!-- Fotos em PDF -->
           <Border x:Name="PdfImg" Style="{StaticResource Card}" Margin="0,6,0,0" Visibility="Collapsed">
             <StackPanel>
-              <TextBlock Text="Transforme fotos em um PDF" Style="{StaticResource Label}"/>
-              <TextBlock Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,0,0,10" Text="Ótimo para documentos fotografados com o celular. Cada foto vira uma página A4, na ordem da lista."/>
+              <TextBlock Text="Converta imagens JPG e PNG em PDF" Style="{StaticResource Label}"/>
+              <TextBlock Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,0,0,10" Text="Funciona com JPG, PNG e outras imagens (BMP, GIF, TIFF). Ótimo para documentos fotografados com o celular: cada imagem vira uma página A4, na ordem da lista."/>
               <ListBox x:Name="PdfImgList" Height="150" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}" Background="Transparent" Foreground="{DynamicResource InkBrush}">
-                <ListBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal"><TextBlock Text="&#xEB9F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource SecFgBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding Texto}" VerticalAlignment="Center"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
+                <ListBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding Ico}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource SecFgBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding Texto}" VerticalAlignment="Center"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
               </ListBox>
               <WrapPanel Margin="0,10,0,0">
-                <Button x:Name="PdfImgAddBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE710;" Content="Adicionar fotos" Margin="0,0,8,8"/>
+                <Button x:Name="PdfImgAddBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE710;" Content="Adicionar imagens" Margin="0,0,8,8"/>
                 <Button x:Name="PdfImgUpBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE74A;" Content="Subir" Margin="0,0,8,8"/>
                 <Button x:Name="PdfImgDownBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE74B;" Content="Descer" Margin="0,0,8,8"/>
                 <Button x:Name="PdfImgRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Remover" Margin="0,0,8,8"/>
                 <Button x:Name="PdfImgClearBtn" Style="{StaticResource SecondaryBtn}" Content="Limpar" Margin="0,0,8,8"/>
               </WrapPanel>
-              <Button x:Name="PdfImgBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xEA90;" Content="Criar PDF" HorizontalAlignment="Left" Margin="0,6,0,0"/>
+              <RadioButton x:Name="PdfImgOne" Content="Todas as imagens em um PDF só" IsChecked="True" Foreground="{DynamicResource InkBrush}" Margin="0,6,0,6"/>
+              <RadioButton x:Name="PdfImgEach" Content="Um PDF separado para cada imagem" Foreground="{DynamicResource InkBrush}" Margin="0,0,0,8"/>
+              <Button x:Name="PdfImgBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xEA90;" Content="Converter em PDF" HorizontalAlignment="Left" Margin="0,6,0,0"/>
             </StackPanel>
           </Border>
 
@@ -3323,7 +3354,7 @@ $TutMeta = @(
     @{ File = '07-configuracoes-e-atualizacoes.mp4'; Title = '7. Configurações e atualizações'; Desc = 'Downloads ao mesmo tempo, cores, relógio, atualizações e backup.'; Dur = '1:36' },
     @{ File = '08-canais-seguidos.mp4'; Title = '8. Canais seguidos'; Desc = 'Siga canais e playlists e receba os vídeos novos sozinho.'; Dur = '1:03' },
     @{ File = '09-enviar-arquivos.mp4'; Title = '9. Enviar arquivos'; Desc = 'Mande arquivos grandes para qualquer pessoa por um link.'; Dur = '1:22' },
-    @{ File = '10-ferramentas-de-pdf.mp4'; Title = '10. Ferramentas de PDF'; Desc = 'Juntar, separar e editar PDFs, fotos em PDF e senha.'; Dur = '1:42' }
+    @{ File = '10-ferramentas-de-pdf.mp4'; Title = '10. Ferramentas de PDF'; Desc = 'Juntar, separar e editar PDFs, JPG e PNG em PDF, e senha.'; Dur = '1:46' }
 )
 function Get-TutDir {
     foreach ($d in @((Join-Path $AppDir 'tutoriais'), (Join-Path $PSScriptRoot 'tutoriais'))) {
@@ -5669,7 +5700,8 @@ function Add-PdfListFiles($coll, [string[]]$paths, [string[]]$exts) {
         if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { continue }
         if ([IO.Path]::GetExtension($f).ToLower() -notin $exts) { $ign++; continue }
         $sz = (Get-Item -LiteralPath $f).Length
-        $coll.Add([pscustomobject]@{ Path = $f; Texto = "$([IO.Path]::GetFileName($f))   ($(Format-Size $sz))" })
+        $ico = if ([IO.Path]::GetExtension($f).ToLower() -eq '.pdf') { [string][char]0xEA90 } else { [string][char]0xEB9F }
+        $coll.Add([pscustomobject]@{ Path = $f; Ico = $ico; Texto = "$([IO.Path]::GetFileName($f))   ($(Format-Size $sz))" })
     }
     return $ign
 }
@@ -5680,11 +5712,11 @@ function Move-PdfListItem($lb, $coll, [int]$dir) {
     if ($j -lt 0 -or $j -ge $coll.Count) { return }
     $coll.Move($i, $j); $lb.SelectedIndex = $j
 }
-function Pick-Pdf([string]$title, [switch]$Multi, [switch]$Images) {
+function Pick-Pdf([string]$title, [switch]$Multi, [switch]$Images, [switch]$Mixed) {
     $dlg = New-Object Microsoft.Win32.OpenFileDialog
     $dlg.Title = $title
     $dlg.Multiselect = [bool]$Multi
-    $dlg.Filter = if ($Images) { 'Fotos e imagens|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.jfif|Todos os arquivos|*.*' } else { 'Arquivos PDF (*.pdf)|*.pdf' }
+    $dlg.Filter = if ($Mixed) { 'PDF e imagens (PDF, JPG, PNG)|*.pdf;*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.jfif|Arquivos PDF (*.pdf)|*.pdf|Imagens JPG e PNG|*.jpg;*.jpeg;*.png' } elseif ($Images) { 'Imagens (JPG, PNG, BMP, GIF, TIFF)|*.jpg;*.jpeg;*.png;*.bmp;*.gif;*.tif;*.tiff;*.jfif|Só JPG|*.jpg;*.jpeg;*.jfif|Só PNG|*.png' } else { 'Arquivos PDF (*.pdf)|*.pdf' }
     if ($dlg.ShowDialog($win)) { return @($dlg.FileNames) }
     return @()
 }
@@ -5714,11 +5746,12 @@ function Handle-PdfDone($m) {
         'split'  { "✔  Pronto! $n arquivo(s) criados na pasta: $($m.Out)" }
         'pages'  { "✔  Pronto! PDF editado salvo em: $($m.Out)" }
         'images' { "✔  Pronto! PDF criado em: $($m.Out)" }
+        'imageseach' { "✔  Pronto! $n PDF(s) criados ao lado das imagens, na pasta: $($m.Out)" }
         'lock'   { "✔  Pronto! Cópia com senha salva em: $($m.Out)" }
         'unlock' { "✔  Pronto! Cópia sem senha salva em: $($m.Out)" }
         default  { '✔  Pronto!' }
     }
-    if ($m.Op -eq 'split') { Set-Btn $ui.PdfOpenBtn 0xE838 'Abrir a pasta'; $ui.PdfFolderBtn.Visibility = 'Collapsed' }
+    if ($m.Op -in @('split', 'imageseach')) { Set-Btn $ui.PdfOpenBtn 0xE838 'Abrir a pasta'; $ui.PdfFolderBtn.Visibility = 'Collapsed' }
     else { Set-Btn $ui.PdfOpenBtn 0xE8E5 'Abrir PDF'; $ui.PdfFolderBtn.Visibility = 'Visible' }
     $ui.PdfDoneBtns.Visibility = 'Visible'
     $script:pdfLastOut = $m.Out
@@ -5727,28 +5760,30 @@ $ui.PdfOpenBtn.Add_Click({ if ($script:pdfLastOut) { try { Start-Process -FilePa
 $ui.PdfFolderBtn.Add_Click({ if ($script:pdfLastOut) { try { Start-Process -FilePath 'explorer.exe' -ArgumentList "/select,`"$($script:pdfLastOut)`"" } catch {} } })
 
 # Juntar
-$ui.PdfMergeAddBtn.Add_Click({ [void](Add-PdfListFiles $script:pdfMerge (Pick-Pdf 'Escolha os PDFs para juntar' -Multi) @('.pdf')) })
+$ui.PdfMergeAddBtn.Add_Click({ [void](Add-PdfListFiles $script:pdfMerge (Pick-Pdf 'Escolha os PDFs e imagens para juntar' -Multi -Mixed) (@('.pdf') + $PdfImgExt)) })
 $ui.PdfMergeUpBtn.Add_Click({ Move-PdfListItem $ui.PdfMergeList $script:pdfMerge -1 })
 $ui.PdfMergeDownBtn.Add_Click({ Move-PdfListItem $ui.PdfMergeList $script:pdfMerge 1 })
 $ui.PdfMergeRemoveBtn.Add_Click({ $x = $ui.PdfMergeList.SelectedItem; if ($x) { [void]$script:pdfMerge.Remove($x) } })
 $ui.PdfMergeClearBtn.Add_Click({ $script:pdfMerge.Clear() })
 $ui.PdfMergeBtn.Add_Click({
-    if ($script:pdfMerge.Count -lt 2) { [void](Show-Msg 'Adicione pelo menos 2 PDFs para juntar.'); return }
+    if ($script:pdfMerge.Count -lt 2) { [void](Show-Msg 'Adicione pelo menos 2 arquivos (PDFs ou imagens) para juntar.'); return }
     $f = @($script:pdfMerge | ForEach-Object { $_.Path })
     $out = Get-FreePath ([IO.Path]::GetDirectoryName($f[0])) 'PDFs juntos' '.pdf'
     Start-PdfOp 'merge' $f $out @{}
 })
 
 # Fotos em PDF
-$ui.PdfImgAddBtn.Add_Click({ [void](Add-PdfListFiles $script:pdfImgs (Pick-Pdf 'Escolha as fotos' -Multi -Images) $PdfImgExt) })
+$ui.PdfImgAddBtn.Add_Click({ [void](Add-PdfListFiles $script:pdfImgs (Pick-Pdf 'Escolha as imagens JPG ou PNG' -Multi -Images) $PdfImgExt) })
 $ui.PdfImgUpBtn.Add_Click({ Move-PdfListItem $ui.PdfImgList $script:pdfImgs -1 })
 $ui.PdfImgDownBtn.Add_Click({ Move-PdfListItem $ui.PdfImgList $script:pdfImgs 1 })
 $ui.PdfImgRemoveBtn.Add_Click({ $x = $ui.PdfImgList.SelectedItem; if ($x) { [void]$script:pdfImgs.Remove($x) } })
 $ui.PdfImgClearBtn.Add_Click({ $script:pdfImgs.Clear() })
 $ui.PdfImgBtn.Add_Click({
-    if ($script:pdfImgs.Count -lt 1) { [void](Show-Msg 'Adicione pelo menos uma foto.'); return }
+    if ($script:pdfImgs.Count -lt 1) { [void](Show-Msg 'Adicione pelo menos uma imagem JPG ou PNG.'); return }
     $f = @($script:pdfImgs | ForEach-Object { $_.Path })
-    $out = Get-FreePath ([IO.Path]::GetDirectoryName($f[0])) 'Fotos em PDF' '.pdf'
+    if ($ui.PdfImgEach.IsChecked) { Start-PdfOp 'imageseach' $f ([IO.Path]::GetDirectoryName($f[0])) @{}; return }
+    $nome = if ($f.Count -eq 1) { [IO.Path]::GetFileNameWithoutExtension($f[0]) } else { 'Imagens em PDF' }
+    $out = Get-FreePath ([IO.Path]::GetDirectoryName($f[0])) $nome '.pdf'
     Start-PdfOp 'images' $f $out @{}
 })
 
@@ -5886,7 +5921,8 @@ $ui.PdfDrop.Add_Drop({
     if (-not $f) { return }
     $pdfs = @($f | Where-Object { [IO.Path]::GetExtension($_).ToLower() -eq '.pdf' })
     $imgs = @($f | Where-Object { [IO.Path]::GetExtension($_).ToLower() -in $PdfImgExt })
-    if ($imgs.Count -gt 0 -and $pdfs.Count -eq 0) { $ui.PdfModeImg.IsChecked = $true; [void](Add-PdfListFiles $script:pdfImgs $imgs $PdfImgExt); return }
+    if ($imgs.Count -gt 0 -and $pdfs.Count -eq 0 -and -not $ui.PdfModeMerge.IsChecked) { $ui.PdfModeImg.IsChecked = $true; [void](Add-PdfListFiles $script:pdfImgs $imgs $PdfImgExt); return }
+    if ($ui.PdfModeMerge.IsChecked -or ($imgs.Count -gt 0 -and $pdfs.Count -gt 0)) { $ui.PdfModeMerge.IsChecked = $true; [void](Add-PdfListFiles $script:pdfMerge @($f | Where-Object { [IO.Path]::GetExtension($_).ToLower() -in (@('.pdf') + $PdfImgExt) }) (@('.pdf') + $PdfImgExt)); return }
     if ($pdfs.Count -eq 0) { return }
     if ($ui.PdfModeSplit.IsChecked) { Set-SplitFile $pdfs[0] }
     elseif ($ui.PdfModeEdit.IsChecked) { Load-PdfEdit $pdfs[0] }
@@ -6208,6 +6244,12 @@ if ($SelfTest) {
             $u = Join-Path $d 'u.pdf'
             [void](Invoke-PdfOp 'unlock' @($l) $u @{ Pw = 'abc123' })
             if ((Get-PdfPageCount $u) -ne 3) { throw 'tirar a senha falhou' }
+            $mx = Join-Path $d 'mx.pdf'
+            [void](Invoke-PdfOp 'merge' @($a, $imgs[2], $imgs[0]) $mx @{})
+            if ((Get-PdfPageCount $mx) -ne 5) { throw 'juntar PDF com JPG e PNG não deu 5 páginas' }
+            $ea = @(Invoke-PdfOp 'imageseach' $imgs $d @{})
+            if ($ea.Count -ne 3 -or -not (Test-Path -LiteralPath (Join-Path $d 'foto3.pdf'))) { throw 'um PDF por imagem não funcionou' }
+            foreach ($x in $ea) { if ((Get-PdfPageCount $x) -ne 1) { throw "PDF da imagem com páginas erradas: $x" } }
             $script:selfLog.Add("INFO  pdf: 3 fotos viraram $([math]::Round((Get-Item $a).Length / 1KB)) KB")
         }
         Self-Step 'pdf: miniaturas (leitor do Windows)' {

@@ -654,8 +654,20 @@ function Save-PdfThumbs([string]$src, [string]$dir, [int]$width, [scriptblock]$o
 function Invoke-PdfOp([string]$Op, [string[]]$Files, [string]$Out, $Opt) {
     switch ($Op) {
         'merge' {
-            Status 'Juntando os PDFs...' -1
-            Invoke-Qpdf (@('--empty', '--pages') + $Files + @('--', $Out)) | Out-Null
+            $tmps = @()
+            try {
+                $lista = @(foreach ($f in $Files) {
+                    if ([IO.Path]::GetExtension($f).ToLower() -eq '.pdf') { $f } else {
+                        # Imagem (JPG, PNG...) no meio: vira uma página antes de juntar
+                        $t = Join-Path ([IO.Path]::GetTempPath()) ("harry-img-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.pdf')
+                        New-ImagesPdf @($f) $t
+                        $tmps += $t
+                        $t
+                    }
+                })
+                Status 'Juntando os arquivos...' -1
+                Invoke-Qpdf (@('--empty', '--pages') + $lista + @('--', $Out)) | Out-Null
+            } finally { foreach ($t in $tmps) { Remove-Item -LiteralPath $t -Force -ErrorAction SilentlyContinue } }
             return @($Out)
         }
         'split' {
@@ -696,6 +708,19 @@ function Invoke-PdfOp([string]$Op, [string[]]$Files, [string]$Out, $Opt) {
         'images' {
             New-ImagesPdf $Files $Out
             return @($Out)
+        }
+        'imageseach' {
+            $feitos = @()
+            foreach ($f in $Files) {
+                $dir = [IO.Path]::GetDirectoryName($f)
+                $base = [IO.Path]::GetFileNameWithoutExtension($f)
+                $dest = Join-Path $dir "$base.pdf"
+                $k = 2
+                while (Test-Path -LiteralPath $dest) { $dest = Join-Path $dir "$base ($k).pdf"; $k++ }
+                New-ImagesPdf @($f) $dest
+                $feitos += $dest
+            }
+            return $feitos
         }
     }
     throw "tarefa de PDF desconhecida: $Op"

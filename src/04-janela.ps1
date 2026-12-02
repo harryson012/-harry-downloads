@@ -862,17 +862,17 @@ try {
             <RadioButton x:Name="PdfModeMerge" Style="{StaticResource TabChip}" Tag="&#xEA86;" Content="Juntar" IsChecked="True"/>
             <RadioButton x:Name="PdfModeSplit" Style="{StaticResource TabChip}" Tag="&#xE8C6;" Content="Separar"/>
             <RadioButton x:Name="PdfModeEdit" Style="{StaticResource TabChip}" Tag="&#xE7C3;" Content="Editar páginas"/>
-            <RadioButton x:Name="PdfModeImg" Style="{StaticResource TabChip}" Tag="&#xEB9F;" Content="Fotos em PDF"/>
+            <RadioButton x:Name="PdfModeImg" Style="{StaticResource TabChip}" Tag="&#xEB9F;" Content="JPG e PNG em PDF"/>
             <RadioButton x:Name="PdfModeLock" Style="{StaticResource TabChip}" Tag="&#xE72E;" Content="Senha"/>
           </WrapPanel>
 
           <!-- Juntar -->
           <Border x:Name="PdfMerge" Style="{StaticResource Card}" Margin="0,6,0,0">
             <StackPanel>
-              <TextBlock Text="Junte vários PDFs em um só" Style="{StaticResource Label}"/>
-              <TextBlock Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,0,0,10" Text="Adicione os arquivos (ou arraste para cá) e coloque na ordem que quiser. O primeiro da lista vem primeiro no PDF final."/>
+              <TextBlock Text="Junte vários PDFs (e imagens JPG ou PNG) em um só" Style="{StaticResource Label}"/>
+              <TextBlock Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,0,0,10" Text="Adicione os arquivos (ou arraste para cá) e coloque na ordem que quiser. O primeiro da lista vem primeiro no PDF final. Imagens JPG e PNG viram páginas."/>
               <ListBox x:Name="PdfMergeList" Height="150" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}" Background="Transparent" Foreground="{DynamicResource InkBrush}">
-                <ListBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal"><TextBlock Text="&#xEA90;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource SecFgBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding Texto}" VerticalAlignment="Center"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
+                <ListBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding Ico}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource SecFgBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding Texto}" VerticalAlignment="Center"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
               </ListBox>
               <WrapPanel Margin="0,10,0,0">
                 <Button x:Name="PdfMergeAddBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE710;" Content="Adicionar PDFs" Margin="0,0,8,8"/>
@@ -953,19 +953,21 @@ try {
           <!-- Fotos em PDF -->
           <Border x:Name="PdfImg" Style="{StaticResource Card}" Margin="0,6,0,0" Visibility="Collapsed">
             <StackPanel>
-              <TextBlock Text="Transforme fotos em um PDF" Style="{StaticResource Label}"/>
-              <TextBlock Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,0,0,10" Text="Ótimo para documentos fotografados com o celular. Cada foto vira uma página A4, na ordem da lista."/>
+              <TextBlock Text="Converta imagens JPG e PNG em PDF" Style="{StaticResource Label}"/>
+              <TextBlock Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,0,0,10" Text="Funciona com JPG, PNG e outras imagens (BMP, GIF, TIFF). Ótimo para documentos fotografados com o celular: cada imagem vira uma página A4, na ordem da lista."/>
               <ListBox x:Name="PdfImgList" Height="150" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}" Background="Transparent" Foreground="{DynamicResource InkBrush}">
-                <ListBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal"><TextBlock Text="&#xEB9F;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource SecFgBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding Texto}" VerticalAlignment="Center"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
+                <ListBox.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal"><TextBlock Text="{Binding Ico}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource SecFgBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding Texto}" VerticalAlignment="Center"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
               </ListBox>
               <WrapPanel Margin="0,10,0,0">
-                <Button x:Name="PdfImgAddBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE710;" Content="Adicionar fotos" Margin="0,0,8,8"/>
+                <Button x:Name="PdfImgAddBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE710;" Content="Adicionar imagens" Margin="0,0,8,8"/>
                 <Button x:Name="PdfImgUpBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE74A;" Content="Subir" Margin="0,0,8,8"/>
                 <Button x:Name="PdfImgDownBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE74B;" Content="Descer" Margin="0,0,8,8"/>
                 <Button x:Name="PdfImgRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Remover" Margin="0,0,8,8"/>
                 <Button x:Name="PdfImgClearBtn" Style="{StaticResource SecondaryBtn}" Content="Limpar" Margin="0,0,8,8"/>
               </WrapPanel>
-              <Button x:Name="PdfImgBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xEA90;" Content="Criar PDF" HorizontalAlignment="Left" Margin="0,6,0,0"/>
+              <RadioButton x:Name="PdfImgOne" Content="Todas as imagens em um PDF só" IsChecked="True" Foreground="{DynamicResource InkBrush}" Margin="0,6,0,6"/>
+              <RadioButton x:Name="PdfImgEach" Content="Um PDF separado para cada imagem" Foreground="{DynamicResource InkBrush}" Margin="0,0,0,8"/>
+              <Button x:Name="PdfImgBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xEA90;" Content="Converter em PDF" HorizontalAlignment="Left" Margin="0,6,0,0"/>
             </StackPanel>
           </Border>
 

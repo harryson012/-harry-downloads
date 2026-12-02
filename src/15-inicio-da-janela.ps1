@@ -188,6 +188,12 @@ if ($SelfTest) {
             $u = Join-Path $d 'u.pdf'
             [void](Invoke-PdfOp 'unlock' @($l) $u @{ Pw = 'abc123' })
             if ((Get-PdfPageCount $u) -ne 3) { throw 'tirar a senha falhou' }
+            $mx = Join-Path $d 'mx.pdf'
+            [void](Invoke-PdfOp 'merge' @($a, $imgs[2], $imgs[0]) $mx @{})
+            if ((Get-PdfPageCount $mx) -ne 5) { throw 'juntar PDF com JPG e PNG não deu 5 páginas' }
+            $ea = @(Invoke-PdfOp 'imageseach' $imgs $d @{})
+            if ($ea.Count -ne 3 -or -not (Test-Path -LiteralPath (Join-Path $d 'foto3.pdf'))) { throw 'um PDF por imagem não funcionou' }
+            foreach ($x in $ea) { if ((Get-PdfPageCount $x) -ne 1) { throw "PDF da imagem com páginas erradas: $x" } }
             $script:selfLog.Add("INFO  pdf: 3 fotos viraram $([math]::Round((Get-Item $a).Length / 1KB)) KB")
         }
         Self-Step 'pdf: miniaturas (leitor do Windows)' {
