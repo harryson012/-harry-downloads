@@ -7,13 +7,21 @@
     Instalar:  powershell -ExecutionPolicy Bypass -File HarryDownloads.ps1 -Install
     Ou simplesmente dê dois cliques em "Instalar Harry Downloads.bat".
 #>
-param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest)
+param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest, [string]$Acao, [string]$Arquivo)
 $script:t0 = [Diagnostics.Stopwatch]::StartNew()
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.12.1'
+$AppVersion = '1.13.0'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.13.0' = @(
+        'Nova aba Converter vídeo e áudio: vídeo para MP4, ou só o áudio em MP3, M4A ou WAV.',
+        'PDF: numerar páginas, colocar marca d''água e transformar páginas em imagens JPG ou PNG.',
+        'Agende a fila de downloads para começar num horário (por exemplo, de madrugada).',
+        'Botão direito do mouse no Windows: abra PDFs, imagens, vídeos e músicas direto na ferramenta certa.',
+        'Busca rápida: aperte Ctrl+K e digite o que quer fazer.',
+        'Visual: fila de downloads em cartões com miniatura, chaves liga/desliga, barras de rolagem finas e barra de status mais limpa.'
+    )
     '1.12.1' = @(
         'Ferramentas de PDF: a opção "JPG e PNG em PDF" converte imagens em um PDF só ou em um PDF para cada imagem.',
         'Em "Juntar", dá para misturar PDFs com imagens JPG e PNG: as imagens viram páginas.'

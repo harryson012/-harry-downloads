@@ -84,7 +84,7 @@ function Save-Config {
        Theme = $script:Cfg.Theme; Notify = $script:Cfg.Notify; ClipWatch = $script:Cfg.ClipWatch; GhRepo = $script:Cfg.GhRepo; AutoUpd = $script:Cfg.AutoUpd
        ToolsUpd = $script:Cfg.ToolsUpd; DenoUpd = $script:Cfg.DenoUpd; LastSeen = $script:Cfg.LastSeen
        Parallel = $script:Cfg.Parallel; Organize = $script:Cfg.Organize; DupCheck = $script:Cfg.DupCheck; Accent = $script:Cfg.Accent
-       TrayClose = $script:Cfg.TrayClose; Autostart = $script:Cfg.Autostart; TrayTip = $script:Cfg.TrayTip; CanvaTip = $script:Cfg.CanvaTip; Owner = $script:Cfg.Owner; Wizard = $script:Cfg.Wizard } | ConvertTo-Json | Set-Content -LiteralPath $ConfigPath -Encoding UTF8
+       TrayClose = $script:Cfg.TrayClose; Autostart = $script:Cfg.Autostart; TrayTip = $script:Cfg.TrayTip; CanvaTip = $script:Cfg.CanvaTip; Owner = $script:Cfg.Owner; Wizard = $script:Cfg.Wizard; CtxMenu = $script:Cfg.CtxMenu; SchedAt = $script:Cfg.SchedAt } | ConvertTo-Json | Set-Content -LiteralPath $ConfigPath -Encoding UTF8
 }
 function Update-FolderUi {
     $ui.FolderText.Text = $script:Out
@@ -127,7 +127,7 @@ function Is-Downloading { return ($script:dlRunning -or $script:running.Count -g
 function Set-Busy([bool]$b) {
     $script:busy = $b -or (Is-Downloading)
     $b = $script:busy
-    if (Is-Downloading) { Set-Btn $ui.DownloadBtn 0xE710 'Adicionar à fila' } else { Set-Btn $ui.DownloadBtn 0xE896 'Baixar agora' }
+    if ((Is-Downloading) -or $script:schedAt) { Set-Btn $ui.DownloadBtn 0xE710 'Adicionar à fila' } else { Set-Btn $ui.DownloadBtn 0xE896 'Baixar agora' }
     $ui.UpdateToolsBtn.IsEnabled = -not $b
     $ui.CancelBtn.IsEnabled = $b
     Update-DetButtons
@@ -173,9 +173,9 @@ $Accents = [ordered]@{
 }
 $Palettes = @{
     light = @{ BgBrush = '#F4F5FA'; CardBrush = '#FFFFFF'; InkBrush = '#1B1730'; SubBrush = '#6B6880'; LineBrush = '#E8E7F0'; InBrBrush = '#D9D7E6'
-               OptBrBrush = '#E3E1EE'; SecBgBrush = '#ECE9FE'; SecFgBrush = '#4B33C9'; SelBrush = '#F3F0FF'; TrackBrush = '#ECEAF5' }
+               OptBrBrush = '#E3E1EE'; SecBgBrush = '#ECE9FE'; SecFgBrush = '#4B33C9'; SelBrush = '#F3F0FF'; TrackBrush = '#ECEAF5'; ScrollBrush = '#C9C6D6'; ScrollHoverBrush = '#A9A5BC' }
     dark  = @{ BgBrush = '#14121C'; CardBrush = '#1F1B2C'; InkBrush = '#ECEAF6'; SubBrush = '#A9A4C0'; LineBrush = '#2F2A42'; InBrBrush = '#3B3552'
-               OptBrBrush = '#3B3552'; SecBgBrush = '#2D2650'; SecFgBrush = '#CFC4FF'; SelBrush = '#2A2346'; TrackBrush = '#2F2A42' }
+               OptBrBrush = '#3B3552'; SecBgBrush = '#2D2650'; SecFgBrush = '#CFC4FF'; SelBrush = '#2A2346'; TrackBrush = '#2F2A42'; ScrollBrush = '#4A4462'; ScrollHoverBrush = '#6A6388' }
 }
 $script:isDark = $false
 function Set-TitleBarDark([bool]$dark) {

@@ -616,7 +616,7 @@ function New-ImagesPdf([string[]]$imgs, [string]$out) {
 }
 
 # Miniaturas das páginas, feitas pelo leitor de PDF que já vem no Windows 10/11
-function Save-PdfThumbs([string]$src, [string]$dir, [int]$width, [scriptblock]$onPage) {
+function Save-PdfThumbs([string]$src, [string]$dir, [int]$width, [scriptblock]$onPage, [int]$Dpi = 0) {
     Add-Type -AssemblyName System.Runtime.WindowsRuntime
     $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
     $null = [Windows.Data.Pdf.PdfDocument, Windows.Data.Pdf, ContentType = WindowsRuntime]
@@ -636,7 +636,7 @@ function Save-PdfThumbs([string]$src, [string]$dir, [int]$width, [scriptblock]$o
             $page = $doc.GetPage([uint32]$i)
             $st = New-Object Windows.Storage.Streams.InMemoryRandomAccessStream
             $o = New-Object Windows.Data.Pdf.PdfPageRenderOptions
-            $o.DestinationWidth = [uint32]$width
+            $o.DestinationWidth = if ($Dpi -gt 0) { [uint32][Math]::Max(1, [Math]::Round([double]$page.Size.Width * $Dpi / 96)) } else { [uint32]$width }
             $t = $actM.Invoke($null, @($page.RenderToStreamAsync($st, $o)))
             $ok = $false; try { $ok = $t.Wait(60000) } catch { throw ('leitor de PDF do Windows: ' + $t.Exception.GetBaseException().Message) }
             if (-not $ok) { throw 'demorou demais' }
@@ -648,6 +648,185 @@ function Save-PdfThumbs([string]$src, [string]$dir, [int]$width, [scriptblock]$o
         & $onPage ($i + 1) $n $png
     }
     return $n
+}
+
+# ---------- Converter vídeo e áudio (FFmpeg) ----------
+function Get-MediaSeconds([string]$f) {
+    $fp = Join-Path $Tools 'ffprobe.exe'
+    if (-not (Test-Path -LiteralPath $fp)) { return 0 }
+    try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo $fp
+        $psi.Arguments = "-v error -show_entries format=duration -of csv=p=0 $(Quote-Arg $f)"
+        $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true
+        $p = [System.Diagnostics.Process]::Start($psi)
+        $o = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
+        $v = 0.0
+        if ([double]::TryParse($o.Trim(), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$v)) { return $v }
+    } catch {}
+    return 0
+}
+function Get-ConvArgs([string]$in, [string]$out, [string]$fmt, [int]$br) {
+    $a = @('-y', '-hide_banner', '-nostats', '-progress', 'pipe:1', '-i', $in)
+    switch ($fmt) {
+        'mp4' { $a += @('-map', '0:v:0?', '-map', '0:a:0?', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart') }
+        'mp3' { $a += @('-vn', '-map', '0:a:0', '-c:a', 'libmp3lame', '-b:a', "$($br)k") }
+        'm4a' { $a += @('-vn', '-map', '0:a:0', '-c:a', 'aac', '-b:a', "$($br)k") }
+        'wav' { $a += @('-vn', '-map', '0:a:0', '-c:a', 'pcm_s16le') }
+        default { throw "formato desconhecido: $fmt" }
+    }
+    return ($a + @($out))
+}
+# Converte um arquivo; $onPct recebe a porcentagem; $ctl.Cancel = $true interrompe
+function Convert-Media([string]$in, [string]$out, [string]$fmt, [int]$br, $ctl, [scriptblock]$onPct) {
+    $ff = Join-Path $Tools 'ffmpeg.exe'
+    if (-not (Test-Path -LiteralPath $ff)) { throw 'o FFmpeg ainda não foi baixado. Espere o programa terminar de preparar as ferramentas.' }
+    $dur = Get-MediaSeconds $in
+    $psi = New-Object System.Diagnostics.ProcessStartInfo $ff
+    $psi.Arguments = (@(Get-ConvArgs $in $out $fmt $br | ForEach-Object { Quote-Arg $_ }) -join ' ')
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $p = [System.Diagnostics.Process]::Start($psi)
+    if ($ctl) { $ctl.Proc = $p }
+    $errTask = $p.StandardError.ReadToEndAsync()
+    while (-not $p.StandardOutput.EndOfStream) {
+        $l = $p.StandardOutput.ReadLine()
+        if ($ctl -and $ctl.Cancel) { try { $p.Kill() } catch {}; break }
+        if ($dur -gt 0 -and $l -match '^out_time_(?:us|ms)=(\d+)') {
+            $pct = [Math]::Min(99, [Math]::Round(([double]$matches[1] / 1000000) / $dur * 100))
+            if ($onPct) { & $onPct $pct }
+        }
+    }
+    $p.WaitForExit()
+    if ($ctl -and $ctl.Cancel) { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue; throw 'cancelado' }
+    if ($p.ExitCode -ne 0) {
+        Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue
+        $e = @("$($errTask.Result)" -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)[0]
+        if ("$($errTask.Result)" -match 'matches no streams|does not contain any stream|Output file .* does not contain') { throw 'esse arquivo não tem áudio para converter' }
+        throw "o FFmpeg não conseguiu converter ($e)"
+    }
+}
+
+# ---------- PDF: páginas viram imagens ----------
+function Save-PdfImages([string]$src, [string]$outDir, [string]$fmt, [int]$dpi) {
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('harry-pdfimg-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $base = [IO.Path]::GetFileNameWithoutExtension($src)
+    New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+    $feitos = New-Object System.Collections.Generic.List[string]
+    try {
+        $n = Save-PdfThumbs $src $tmp 0 { param($i, $n, $png) if ($i -gt 0) { Status "Transformando em imagem: página $i de $n..." -1 } } -Dpi $dpi
+        $dig = ([string]$n).Length
+        Add-Type -AssemblyName PresentationCore, WindowsBase
+        for ($i = 1; $i -le $n; $i++) {
+            $png = Join-Path $tmp ("p{0:D4}.png" -f $i)
+            $nome = "$base - página {0}" -f ([string]$i).PadLeft([Math]::Max(2, $dig), '0')
+            if ($fmt -eq 'png') {
+                $dest = Join-Path $outDir "$nome.png"
+                Move-Item -LiteralPath $png -Destination $dest -Force
+            } else {
+                $dest = Join-Path $outDir "$nome.jpg"
+                $rd = [IO.File]::OpenRead($png)
+                try { $fr = [System.Windows.Media.Imaging.BitmapFrame]::Create($rd, [System.Windows.Media.Imaging.BitmapCreateOptions]::None, [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad) } finally { $rd.Dispose() }
+                $rgb = New-Object System.Windows.Media.Imaging.FormatConvertedBitmap($fr, [System.Windows.Media.PixelFormats]::Bgr24, $null, 0)
+                $enc = New-Object System.Windows.Media.Imaging.JpegBitmapEncoder
+                $enc.QualityLevel = 90
+                $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($rgb))
+                $fs = [IO.File]::Create($dest); try { $enc.Save($fs) } finally { $fs.Dispose() }
+            }
+            $feitos.Add($dest)
+        }
+    } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+    return $feitos.ToArray()
+}
+
+# ---------- PDF: números de página e marca d'água ----------
+function Get-PdfPageSizes([string]$src) {
+    Add-Type -AssemblyName System.Runtime.WindowsRuntime
+    $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
+    $null = [Windows.Data.Pdf.PdfDocument, Windows.Data.Pdf, ContentType = WindowsRuntime]
+    $opM = @([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+    $aw = { param($op, [type]$t) $task = $opM.MakeGenericMethod($t).Invoke($null, @($op)); $ok = $false; try { $ok = $task.Wait(60000) } catch { throw ('leitor de PDF do Windows: ' + $task.Exception.GetBaseException().Message) }; if (-not $ok) { throw 'demorou demais' }; $task.Result }
+    $file = & $aw ([Windows.Storage.StorageFile]::GetFileFromPathAsync($src)) ([Windows.Storage.StorageFile])
+    $doc = & $aw ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($file)) ([Windows.Data.Pdf.PdfDocument])
+    $out = @()
+    for ($i = 0; $i -lt [int]$doc.PageCount; $i++) {
+        $pg = $doc.GetPage([uint32]$i)
+        # O tamanho vem em 1/96 de polegada; o PDF usa pontos (1/72)
+        $out += , @(([double]$pg.Size.Width * 0.75), ([double]$pg.Size.Height * 0.75))
+        $pg.Dispose()
+    }
+    return , $out
+}
+function Get-PdfStr([string]$t) {
+    $b = [Text.Encoding]::GetEncoding(1252).GetBytes($t)
+    $sb = New-Object Text.StringBuilder
+    foreach ($x in $b) {
+        if ($x -eq 0x28 -or $x -eq 0x29 -or $x -eq 0x5C) { [void]$sb.Append('\' + [char]$x) }
+        elseif ($x -lt 32 -or $x -gt 126) { [void]$sb.Append('\' + [Convert]::ToString($x, 8).PadLeft(3, '0')) }
+        else { [void]$sb.Append([char]$x) }
+    }
+    return '(' + $sb.ToString() + ')'
+}
+function Get-TextWidth([string]$t, [double]$size) {
+    Add-Type -AssemblyName PresentationCore, WindowsBase
+    $ft = New-Object System.Windows.Media.FormattedText($t, [Globalization.CultureInfo]::InvariantCulture, [System.Windows.FlowDirection]::LeftToRight, (New-Object System.Windows.Media.Typeface 'Arial'), 100, [System.Windows.Media.Brushes]::Black)
+    return $ft.WidthIncludingTrailingWhitespace / 100 * $size
+}
+function New-StampPdf($sizes, [string]$out, $Opt) {
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    $f = { param([double]$v) $v.ToString('0.##', $inv) }
+    $n = $sizes.Count
+    $fs = [IO.File]::Create($out)
+    try {
+        $offs = @{}
+        $w = { param([string]$t) $b = [Text.Encoding]::GetEncoding(1252).GetBytes($t); $fs.Write($b, 0, $b.Length) }
+        & $w "%PDF-1.4`n"
+        $kids = @(0..($n - 1) | ForEach-Object { "$(5 + 2 * $_) 0 R" }) -join ' '
+        $offs[1] = $fs.Position; & $w "1 0 obj`n<< /Type /Catalog /Pages 2 0 R >>`nendobj`n"
+        $offs[2] = $fs.Position; & $w "2 0 obj`n<< /Type /Pages /Kids [$kids] /Count $n >>`nendobj`n"
+        $offs[3] = $fs.Position; & $w "3 0 obj`n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>`nendobj`n"
+        $offs[4] = $fs.Position; & $w "4 0 obj`n<< /Type /ExtGState /ca 0.18 /CA 0.18 >>`nendobj`n"
+        $first = [Math]::Max(1, [int]$Opt.Start)
+        for ($i = 0; $i -lt $n; $i++) {
+            $pw = [double]$sizes[$i][0]; $ph = [double]$sizes[$i][1]
+            $cs = New-Object Text.StringBuilder
+            if ($Opt.Mark) {
+                $txt = "$($Opt.Mark)"
+                $diag = [Math]::Sqrt($pw * $pw + $ph * $ph)
+                $sz = [Math]::Min(120, 0.75 * $diag / [Math]::Max(1, (Get-TextWidth $txt 1)))
+                $tw = Get-TextWidth $txt $sz
+                $ang = [Math]::Atan2($ph, $pw)
+                $c = [Math]::Cos($ang); $s = [Math]::Sin($ang)
+                $x = $pw / 2 - ($tw / 2) * $c + ($sz * 0.35) * $s
+                $y = $ph / 2 - ($tw / 2) * $s - ($sz * 0.35) * $c
+                [void]$cs.Append("q /GS1 gs 0.45 g BT /F1 $(& $f $sz) Tf $(& $f $c) $(& $f $s) $(& $f (-$s)) $(& $f $c) $(& $f $x) $(& $f $y) Tm $(Get-PdfStr $txt) Tj ET Q`n")
+            }
+            $num = $i + 1
+            if ($Opt.Numbers -and $num -ge $first) {
+                $lab = switch ($Opt.Format) { 'de' { "Página $num de $n" } 'barra' { "$num/$n" } default { "$num" } }
+                $tsz = 10
+                $tw = Get-TextWidth $lab $tsz
+                $mg = 28
+                $x = switch ($Opt.Pos) { 'right' { $pw - $mg - $tw } 'topright' { $pw - $mg - $tw } default { ($pw - $tw) / 2 } }
+                $y = if ($Opt.Pos -eq 'topright') { $ph - $mg - $tsz } else { $mg - 6 }
+                [void]$cs.Append("q 0.25 g BT /F1 $tsz Tf $(& $f $x) $(& $f $y) Td $(Get-PdfStr $lab) Tj ET Q`n")
+            }
+            $pg = 5 + 2 * $i; $ct = $pg + 1
+            $bytes = [Text.Encoding]::GetEncoding(1252).GetBytes($cs.ToString())
+            $offs[$pg] = $fs.Position
+            & $w "$pg 0 obj`n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 $(& $f $pw) $(& $f $ph)] /Resources << /Font << /F1 3 0 R >> /ExtGState << /GS1 4 0 R >> >> /Contents $ct 0 R >>`nendobj`n"
+            $offs[$ct] = $fs.Position
+            & $w "$ct 0 obj`n<< /Length $($bytes.Length) >>`nstream`n"
+            $fs.Write($bytes, 0, $bytes.Length)
+            & $w "`nendstream`nendobj`n"
+        }
+        $total = 5 + 2 * $n
+        $xref = $fs.Position
+        $sb = New-Object Text.StringBuilder
+        [void]$sb.Append("xref`n0 $total`n0000000000 65535 f `n")
+        for ($k = 1; $k -lt $total; $k++) { [void]$sb.Append(("{0:D10} 00000 n `n" -f [long]$offs[$k])) }
+        [void]$sb.Append("trailer`n<< /Size $total /Root 1 0 R >>`nstartxref`n$xref`n%%EOF`n")
+        & $w $sb.ToString()
+    } finally { $fs.Dispose() }
 }
 
 # Faz a tarefa de PDF pedida e devolve os arquivos criados
@@ -707,6 +886,24 @@ function Invoke-PdfOp([string]$Op, [string[]]$Files, [string]$Out, $Opt) {
         }
         'images' {
             New-ImagesPdf $Files $Out
+            return @($Out)
+        }
+        'toimages' {
+            return @(Save-PdfImages $Files[0] $Out $Opt.Fmt ([int]$Opt.Dpi))
+        }
+        'stamp' {
+            Status 'Preparando o PDF...' -1
+            $id = [guid]::NewGuid().ToString('N').Substring(0, 8)
+            $t1 = Join-Path ([IO.Path]::GetTempPath()) "harry-st1-$id.pdf"
+            $t2 = Join-Path ([IO.Path]::GetTempPath()) "harry-st2-$id.pdf"
+            try {
+                # Páginas giradas ficam "em pé" de verdade antes, para o número sair no lugar certo
+                Invoke-Qpdf @($Files[0], '--flatten-rotation', $t1) | Out-Null
+                Status 'Colocando números e marca d''água...' -1
+                $sizes = Get-PdfPageSizes $t1
+                New-StampPdf $sizes $t2 $Opt
+                Invoke-Qpdf @($t1, '--overlay', $t2, '--', $Out) | Out-Null
+            } finally { Remove-Item -LiteralPath $t1, $t2 -Force -ErrorAction SilentlyContinue }
             return @($Out)
         }
         'imageseach' {

@@ -39,10 +39,10 @@ $ui.PdfPages.ItemsSource = $script:pdfPages
 $PdfImgExt = @('.jpg', '.jpeg', '.png', '.bmp', '.gif', '.tif', '.tiff', '.jfif')
 
 function Show-PdfMode {
-    $map = @{ PdfModeMerge = 'PdfMerge'; PdfModeSplit = 'PdfSplit'; PdfModeEdit = 'PdfEdit'; PdfModeImg = 'PdfImg'; PdfModeLock = 'PdfLock' }
+    $map = @{ PdfModeMerge = 'PdfMerge'; PdfModeSplit = 'PdfSplit'; PdfModeEdit = 'PdfEdit'; PdfModeImg = 'PdfImg'; PdfModeLock = 'PdfLock'; PdfModeStamp = 'PdfStamp'; PdfModeToImg = 'PdfToImg' }
     foreach ($k in $map.Keys) { $ui[$map[$k]].Visibility = if ($ui[$k].IsChecked) { 'Visible' } else { 'Collapsed' } }
 }
-foreach ($k in @('PdfModeMerge', 'PdfModeSplit', 'PdfModeEdit', 'PdfModeImg', 'PdfModeLock')) { $ui[$k].Add_Checked({ Show-PdfMode }) }
+foreach ($k in @('PdfModeMerge', 'PdfModeSplit', 'PdfModeEdit', 'PdfModeImg', 'PdfModeLock', 'PdfModeStamp', 'PdfModeToImg')) { $ui[$k].Add_Checked({ Show-PdfMode }) }
 
 function Get-FreePath([string]$dir, [string]$name, [string]$ext) {
     $name = Clean $name
@@ -104,11 +104,13 @@ function Handle-PdfDone($m) {
         'pages'  { "✔  Pronto! PDF editado salvo em: $($m.Out)" }
         'images' { "✔  Pronto! PDF criado em: $($m.Out)" }
         'imageseach' { "✔  Pronto! $n PDF(s) criados ao lado das imagens, na pasta: $($m.Out)" }
+        'toimages' { "✔  Pronto! $n imagem(ns) criadas na pasta: $($m.Out)" }
+        'stamp'  { "✔  Pronto! PDF salvo em: $($m.Out)" }
         'lock'   { "✔  Pronto! Cópia com senha salva em: $($m.Out)" }
         'unlock' { "✔  Pronto! Cópia sem senha salva em: $($m.Out)" }
         default  { '✔  Pronto!' }
     }
-    if ($m.Op -in @('split', 'imageseach')) { Set-Btn $ui.PdfOpenBtn 0xE838 'Abrir a pasta'; $ui.PdfFolderBtn.Visibility = 'Collapsed' }
+    if ($m.Op -in @('split', 'imageseach', 'toimages')) { Set-Btn $ui.PdfOpenBtn 0xE838 'Abrir a pasta'; $ui.PdfFolderBtn.Visibility = 'Collapsed' }
     else { Set-Btn $ui.PdfOpenBtn 0xE8E5 'Abrir PDF'; $ui.PdfFolderBtn.Visibility = 'Visible' }
     $ui.PdfDoneBtns.Visibility = 'Visible'
     $script:pdfLastOut = $m.Out
@@ -284,6 +286,47 @@ $ui.PdfDrop.Add_Drop({
     if ($ui.PdfModeSplit.IsChecked) { Set-SplitFile $pdfs[0] }
     elseif ($ui.PdfModeEdit.IsChecked) { Load-PdfEdit $pdfs[0] }
     elseif ($ui.PdfModeLock.IsChecked) { $script:pdfLockSrc = $pdfs[0]; $ui.PdfLockFile.Text = $pdfs[0] }
+    elseif ($ui.PdfModeStamp.IsChecked) { Set-StampFile $pdfs[0] }
+    elseif ($ui.PdfModeToImg.IsChecked) { Set-ToImgFile $pdfs[0] }
     else { $ui.PdfModeMerge.IsChecked = $true; [void](Add-PdfListFiles $script:pdfMerge $pdfs @('.pdf')) }
 })
+
+# Numerar e marca d'água / PDF em imagens
+$script:pdfStampSrc = $null
+$script:pdfToImgSrc = $null
+function Set-StampFile([string]$f) { $script:pdfStampSrc = $f; $ui.PdfStampFile.Text = $f }
+function Set-ToImgFile([string]$f) { $script:pdfToImgSrc = $f; $ui.PdfToImgFile.Text = $f }
+$ui.PdfStampPickBtn.Add_Click({ $f = @(Pick-Pdf 'Escolha o PDF'); if ($f.Count) { Set-StampFile $f[0] } })
+$ui.PdfToImgPickBtn.Add_Click({ $f = @(Pick-Pdf 'Escolha o PDF'); if ($f.Count) { Set-ToImgFile $f[0] } })
+$ui.PdfMarkOpts.IsEnabled = $false
+$ui.PdfNumChk.Add_Checked({ $ui.PdfNumOpts.IsEnabled = $true }); $ui.PdfNumChk.Add_Unchecked({ $ui.PdfNumOpts.IsEnabled = $false })
+$ui.PdfMarkChk.Add_Checked({ $ui.PdfMarkOpts.IsEnabled = $true }); $ui.PdfMarkChk.Add_Unchecked({ $ui.PdfMarkOpts.IsEnabled = $false })
+function Get-StampOpt {
+    $num = [bool]$ui.PdfNumChk.IsChecked
+    $mark = [bool]$ui.PdfMarkChk.IsChecked
+    if (-not $num -and -not $mark) { throw 'Ligue "Numerar as páginas" ou "Colocar marca d''água".' }
+    $st = 0
+    if ($num -and (-not [int]::TryParse($ui.PdfNumStart.Text.Trim(), [ref]$st) -or $st -lt 1)) { throw 'Em "Numerar a partir da página", digite um número (1 numera todas).' }
+    if ($mark -and -not $ui.PdfMarkText.Text.Trim()) { throw 'Digite o texto da marca d''água.' }
+    return @{ Numbers = $num; Start = [Math]::Max(1, $st)
+              Format = @('num', 'de', 'barra')[[Math]::Max(0, $ui.PdfNumFmt.SelectedIndex)]
+              Pos = @('center', 'right', 'topright')[[Math]::Max(0, $ui.PdfNumPos.SelectedIndex)]
+              Mark = $(if ($mark) { $ui.PdfMarkText.Text.Trim() } else { $null }) }
+}
+$ui.PdfStampBtn.Add_Click({
+    $f = $script:pdfStampSrc
+    if (-not $f) { [void](Show-Msg 'Escolha primeiro o PDF.'); return }
+    try { $opt = Get-StampOpt } catch { [void](Show-Msg "$($_.Exception.Message)"); return }
+    $suf = if ($opt.Numbers -and $opt.Mark) { "numerado e com marca d'água" } elseif ($opt.Numbers) { 'numerado' } else { "com marca d'água" }
+    $out = Get-FreePath ([IO.Path]::GetDirectoryName($f)) "$([IO.Path]::GetFileNameWithoutExtension($f)) ($suf)" '.pdf'
+    Start-PdfOp 'stamp' @($f) $out $opt
+})
+$ui.PdfToImgBtn.Add_Click({
+    $f = $script:pdfToImgSrc
+    if (-not $f) { [void](Show-Msg 'Escolha primeiro o PDF.'); return }
+    $out = Get-FreePath ([IO.Path]::GetDirectoryName($f)) "$([IO.Path]::GetFileNameWithoutExtension($f)) - imagens" ''
+    $opt = @{ Fmt = $(if ($ui.PdfToImgPng.IsChecked) { 'png' } else { 'jpg' }); Dpi = @(150, 300, 96)[[Math]::Max(0, $ui.PdfToImgDpi.SelectedIndex)] }
+    Start-PdfOp 'toimages' @($f) $out $opt
+})
+
 

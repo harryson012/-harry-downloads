@@ -33,7 +33,9 @@ PARTES = [
     ('12-historico-player-config.ps1', '# ---------- Histórico: busca, filtro e player ----------'),
     ('13-enviar-canva.ps1', '# ---------- Enviar arquivos ----------'),
     ('13b-pdf.ps1', '# ---------- Ferramentas de PDF ----------'),
+    ('13c-conversor.ps1', '# ---------- Converter arquivos ----------'),
     ('14-backup-e-novidades.ps1', '# ---------- Backup ----------'),
+    ('14b-busca-e-menu.ps1', '# ---------- Busca rápida e menu do botão direito ----------'),
     ('15-inicio-da-janela.ps1', '# ---------- Início ----------'),
 ]
 

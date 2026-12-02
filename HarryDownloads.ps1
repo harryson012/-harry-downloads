@@ -7,13 +7,21 @@
     Instalar:  powershell -ExecutionPolicy Bypass -File HarryDownloads.ps1 -Install
     Ou simplesmente dê dois cliques em "Instalar Harry Downloads.bat".
 #>
-param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest)
+param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest, [string]$Acao, [string]$Arquivo)
 $script:t0 = [Diagnostics.Stopwatch]::StartNew()
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.12.1'
+$AppVersion = '1.13.0'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.13.0' = @(
+        'Nova aba Converter vídeo e áudio: vídeo para MP4, ou só o áudio em MP3, M4A ou WAV.',
+        'PDF: numerar páginas, colocar marca d''água e transformar páginas em imagens JPG ou PNG.',
+        'Agende a fila de downloads para começar num horário (por exemplo, de madrugada).',
+        'Botão direito do mouse no Windows: abra PDFs, imagens, vídeos e músicas direto na ferramenta certa.',
+        'Busca rápida: aperte Ctrl+K e digite o que quer fazer.',
+        'Visual: fila de downloads em cartões com miniatura, chaves liga/desliga, barras de rolagem finas e barra de status mais limpa.'
+    )
     '1.12.1' = @(
         'Ferramentas de PDF: a opção "JPG e PNG em PDF" converte imagens em um PDF só ou em um PDF para cada imagem.',
         'Em "Juntar", dá para misturar PDFs com imagens JPG e PNG: as imagens viram páginas.'
@@ -131,7 +139,7 @@ static class HarryLauncher {
             string dir = AppDomain.CurrentDomain.BaseDirectory;
             string script = Path.Combine(dir, "HarryDownloads.ps1");
             string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
-            string extra = args.Length > 0 ? " " + string.Join(" ", args) : "";
+            string extra = ""; foreach (string a in args) { extra += " " + ((a.Length == 0 || a.IndexOfAny(new char[] { ' ', '"', '\t' }) >= 0) ? "\"" + a.Replace("\"", "\\\"") + "\"" : a); }
             ProcessStartInfo psi = new ProcessStartInfo(ps, "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File \"" + script + "\"" + extra);
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
@@ -887,7 +895,7 @@ function New-ImagesPdf([string[]]$imgs, [string]$out) {
 }
 
 # Miniaturas das páginas, feitas pelo leitor de PDF que já vem no Windows 10/11
-function Save-PdfThumbs([string]$src, [string]$dir, [int]$width, [scriptblock]$onPage) {
+function Save-PdfThumbs([string]$src, [string]$dir, [int]$width, [scriptblock]$onPage, [int]$Dpi = 0) {
     Add-Type -AssemblyName System.Runtime.WindowsRuntime
     $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
     $null = [Windows.Data.Pdf.PdfDocument, Windows.Data.Pdf, ContentType = WindowsRuntime]
@@ -907,7 +915,7 @@ function Save-PdfThumbs([string]$src, [string]$dir, [int]$width, [scriptblock]$o
             $page = $doc.GetPage([uint32]$i)
             $st = New-Object Windows.Storage.Streams.InMemoryRandomAccessStream
             $o = New-Object Windows.Data.Pdf.PdfPageRenderOptions
-            $o.DestinationWidth = [uint32]$width
+            $o.DestinationWidth = if ($Dpi -gt 0) { [uint32][Math]::Max(1, [Math]::Round([double]$page.Size.Width * $Dpi / 96)) } else { [uint32]$width }
             $t = $actM.Invoke($null, @($page.RenderToStreamAsync($st, $o)))
             $ok = $false; try { $ok = $t.Wait(60000) } catch { throw ('leitor de PDF do Windows: ' + $t.Exception.GetBaseException().Message) }
             if (-not $ok) { throw 'demorou demais' }
@@ -919,6 +927,185 @@ function Save-PdfThumbs([string]$src, [string]$dir, [int]$width, [scriptblock]$o
         & $onPage ($i + 1) $n $png
     }
     return $n
+}
+
+# ---------- Converter vídeo e áudio (FFmpeg) ----------
+function Get-MediaSeconds([string]$f) {
+    $fp = Join-Path $Tools 'ffprobe.exe'
+    if (-not (Test-Path -LiteralPath $fp)) { return 0 }
+    try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo $fp
+        $psi.Arguments = "-v error -show_entries format=duration -of csv=p=0 $(Quote-Arg $f)"
+        $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true
+        $p = [System.Diagnostics.Process]::Start($psi)
+        $o = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()
+        $v = 0.0
+        if ([double]::TryParse($o.Trim(), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$v)) { return $v }
+    } catch {}
+    return 0
+}
+function Get-ConvArgs([string]$in, [string]$out, [string]$fmt, [int]$br) {
+    $a = @('-y', '-hide_banner', '-nostats', '-progress', 'pipe:1', '-i', $in)
+    switch ($fmt) {
+        'mp4' { $a += @('-map', '0:v:0?', '-map', '0:a:0?', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart') }
+        'mp3' { $a += @('-vn', '-map', '0:a:0', '-c:a', 'libmp3lame', '-b:a', "$($br)k") }
+        'm4a' { $a += @('-vn', '-map', '0:a:0', '-c:a', 'aac', '-b:a', "$($br)k") }
+        'wav' { $a += @('-vn', '-map', '0:a:0', '-c:a', 'pcm_s16le') }
+        default { throw "formato desconhecido: $fmt" }
+    }
+    return ($a + @($out))
+}
+# Converte um arquivo; $onPct recebe a porcentagem; $ctl.Cancel = $true interrompe
+function Convert-Media([string]$in, [string]$out, [string]$fmt, [int]$br, $ctl, [scriptblock]$onPct) {
+    $ff = Join-Path $Tools 'ffmpeg.exe'
+    if (-not (Test-Path -LiteralPath $ff)) { throw 'o FFmpeg ainda não foi baixado. Espere o programa terminar de preparar as ferramentas.' }
+    $dur = Get-MediaSeconds $in
+    $psi = New-Object System.Diagnostics.ProcessStartInfo $ff
+    $psi.Arguments = (@(Get-ConvArgs $in $out $fmt $br | ForEach-Object { Quote-Arg $_ }) -join ' ')
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $p = [System.Diagnostics.Process]::Start($psi)
+    if ($ctl) { $ctl.Proc = $p }
+    $errTask = $p.StandardError.ReadToEndAsync()
+    while (-not $p.StandardOutput.EndOfStream) {
+        $l = $p.StandardOutput.ReadLine()
+        if ($ctl -and $ctl.Cancel) { try { $p.Kill() } catch {}; break }
+        if ($dur -gt 0 -and $l -match '^out_time_(?:us|ms)=(\d+)') {
+            $pct = [Math]::Min(99, [Math]::Round(([double]$matches[1] / 1000000) / $dur * 100))
+            if ($onPct) { & $onPct $pct }
+        }
+    }
+    $p.WaitForExit()
+    if ($ctl -and $ctl.Cancel) { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue; throw 'cancelado' }
+    if ($p.ExitCode -ne 0) {
+        Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue
+        $e = @("$($errTask.Result)" -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)[0]
+        if ("$($errTask.Result)" -match 'matches no streams|does not contain any stream|Output file .* does not contain') { throw 'esse arquivo não tem áudio para converter' }
+        throw "o FFmpeg não conseguiu converter ($e)"
+    }
+}
+
+# ---------- PDF: páginas viram imagens ----------
+function Save-PdfImages([string]$src, [string]$outDir, [string]$fmt, [int]$dpi) {
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('harry-pdfimg-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $base = [IO.Path]::GetFileNameWithoutExtension($src)
+    New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+    $feitos = New-Object System.Collections.Generic.List[string]
+    try {
+        $n = Save-PdfThumbs $src $tmp 0 { param($i, $n, $png) if ($i -gt 0) { Status "Transformando em imagem: página $i de $n..." -1 } } -Dpi $dpi
+        $dig = ([string]$n).Length
+        Add-Type -AssemblyName PresentationCore, WindowsBase
+        for ($i = 1; $i -le $n; $i++) {
+            $png = Join-Path $tmp ("p{0:D4}.png" -f $i)
+            $nome = "$base - página {0}" -f ([string]$i).PadLeft([Math]::Max(2, $dig), '0')
+            if ($fmt -eq 'png') {
+                $dest = Join-Path $outDir "$nome.png"
+                Move-Item -LiteralPath $png -Destination $dest -Force
+            } else {
+                $dest = Join-Path $outDir "$nome.jpg"
+                $rd = [IO.File]::OpenRead($png)
+                try { $fr = [System.Windows.Media.Imaging.BitmapFrame]::Create($rd, [System.Windows.Media.Imaging.BitmapCreateOptions]::None, [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad) } finally { $rd.Dispose() }
+                $rgb = New-Object System.Windows.Media.Imaging.FormatConvertedBitmap($fr, [System.Windows.Media.PixelFormats]::Bgr24, $null, 0)
+                $enc = New-Object System.Windows.Media.Imaging.JpegBitmapEncoder
+                $enc.QualityLevel = 90
+                $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($rgb))
+                $fs = [IO.File]::Create($dest); try { $enc.Save($fs) } finally { $fs.Dispose() }
+            }
+            $feitos.Add($dest)
+        }
+    } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+    return $feitos.ToArray()
+}
+
+# ---------- PDF: números de página e marca d'água ----------
+function Get-PdfPageSizes([string]$src) {
+    Add-Type -AssemblyName System.Runtime.WindowsRuntime
+    $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
+    $null = [Windows.Data.Pdf.PdfDocument, Windows.Data.Pdf, ContentType = WindowsRuntime]
+    $opM = @([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+    $aw = { param($op, [type]$t) $task = $opM.MakeGenericMethod($t).Invoke($null, @($op)); $ok = $false; try { $ok = $task.Wait(60000) } catch { throw ('leitor de PDF do Windows: ' + $task.Exception.GetBaseException().Message) }; if (-not $ok) { throw 'demorou demais' }; $task.Result }
+    $file = & $aw ([Windows.Storage.StorageFile]::GetFileFromPathAsync($src)) ([Windows.Storage.StorageFile])
+    $doc = & $aw ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($file)) ([Windows.Data.Pdf.PdfDocument])
+    $out = @()
+    for ($i = 0; $i -lt [int]$doc.PageCount; $i++) {
+        $pg = $doc.GetPage([uint32]$i)
+        # O tamanho vem em 1/96 de polegada; o PDF usa pontos (1/72)
+        $out += , @(([double]$pg.Size.Width * 0.75), ([double]$pg.Size.Height * 0.75))
+        $pg.Dispose()
+    }
+    return , $out
+}
+function Get-PdfStr([string]$t) {
+    $b = [Text.Encoding]::GetEncoding(1252).GetBytes($t)
+    $sb = New-Object Text.StringBuilder
+    foreach ($x in $b) {
+        if ($x -eq 0x28 -or $x -eq 0x29 -or $x -eq 0x5C) { [void]$sb.Append('\' + [char]$x) }
+        elseif ($x -lt 32 -or $x -gt 126) { [void]$sb.Append('\' + [Convert]::ToString($x, 8).PadLeft(3, '0')) }
+        else { [void]$sb.Append([char]$x) }
+    }
+    return '(' + $sb.ToString() + ')'
+}
+function Get-TextWidth([string]$t, [double]$size) {
+    Add-Type -AssemblyName PresentationCore, WindowsBase
+    $ft = New-Object System.Windows.Media.FormattedText($t, [Globalization.CultureInfo]::InvariantCulture, [System.Windows.FlowDirection]::LeftToRight, (New-Object System.Windows.Media.Typeface 'Arial'), 100, [System.Windows.Media.Brushes]::Black)
+    return $ft.WidthIncludingTrailingWhitespace / 100 * $size
+}
+function New-StampPdf($sizes, [string]$out, $Opt) {
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    $f = { param([double]$v) $v.ToString('0.##', $inv) }
+    $n = $sizes.Count
+    $fs = [IO.File]::Create($out)
+    try {
+        $offs = @{}
+        $w = { param([string]$t) $b = [Text.Encoding]::GetEncoding(1252).GetBytes($t); $fs.Write($b, 0, $b.Length) }
+        & $w "%PDF-1.4`n"
+        $kids = @(0..($n - 1) | ForEach-Object { "$(5 + 2 * $_) 0 R" }) -join ' '
+        $offs[1] = $fs.Position; & $w "1 0 obj`n<< /Type /Catalog /Pages 2 0 R >>`nendobj`n"
+        $offs[2] = $fs.Position; & $w "2 0 obj`n<< /Type /Pages /Kids [$kids] /Count $n >>`nendobj`n"
+        $offs[3] = $fs.Position; & $w "3 0 obj`n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>`nendobj`n"
+        $offs[4] = $fs.Position; & $w "4 0 obj`n<< /Type /ExtGState /ca 0.18 /CA 0.18 >>`nendobj`n"
+        $first = [Math]::Max(1, [int]$Opt.Start)
+        for ($i = 0; $i -lt $n; $i++) {
+            $pw = [double]$sizes[$i][0]; $ph = [double]$sizes[$i][1]
+            $cs = New-Object Text.StringBuilder
+            if ($Opt.Mark) {
+                $txt = "$($Opt.Mark)"
+                $diag = [Math]::Sqrt($pw * $pw + $ph * $ph)
+                $sz = [Math]::Min(120, 0.75 * $diag / [Math]::Max(1, (Get-TextWidth $txt 1)))
+                $tw = Get-TextWidth $txt $sz
+                $ang = [Math]::Atan2($ph, $pw)
+                $c = [Math]::Cos($ang); $s = [Math]::Sin($ang)
+                $x = $pw / 2 - ($tw / 2) * $c + ($sz * 0.35) * $s
+                $y = $ph / 2 - ($tw / 2) * $s - ($sz * 0.35) * $c
+                [void]$cs.Append("q /GS1 gs 0.45 g BT /F1 $(& $f $sz) Tf $(& $f $c) $(& $f $s) $(& $f (-$s)) $(& $f $c) $(& $f $x) $(& $f $y) Tm $(Get-PdfStr $txt) Tj ET Q`n")
+            }
+            $num = $i + 1
+            if ($Opt.Numbers -and $num -ge $first) {
+                $lab = switch ($Opt.Format) { 'de' { "Página $num de $n" } 'barra' { "$num/$n" } default { "$num" } }
+                $tsz = 10
+                $tw = Get-TextWidth $lab $tsz
+                $mg = 28
+                $x = switch ($Opt.Pos) { 'right' { $pw - $mg - $tw } 'topright' { $pw - $mg - $tw } default { ($pw - $tw) / 2 } }
+                $y = if ($Opt.Pos -eq 'topright') { $ph - $mg - $tsz } else { $mg - 6 }
+                [void]$cs.Append("q 0.25 g BT /F1 $tsz Tf $(& $f $x) $(& $f $y) Td $(Get-PdfStr $lab) Tj ET Q`n")
+            }
+            $pg = 5 + 2 * $i; $ct = $pg + 1
+            $bytes = [Text.Encoding]::GetEncoding(1252).GetBytes($cs.ToString())
+            $offs[$pg] = $fs.Position
+            & $w "$pg 0 obj`n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 $(& $f $pw) $(& $f $ph)] /Resources << /Font << /F1 3 0 R >> /ExtGState << /GS1 4 0 R >> >> /Contents $ct 0 R >>`nendobj`n"
+            $offs[$ct] = $fs.Position
+            & $w "$ct 0 obj`n<< /Length $($bytes.Length) >>`nstream`n"
+            $fs.Write($bytes, 0, $bytes.Length)
+            & $w "`nendstream`nendobj`n"
+        }
+        $total = 5 + 2 * $n
+        $xref = $fs.Position
+        $sb = New-Object Text.StringBuilder
+        [void]$sb.Append("xref`n0 $total`n0000000000 65535 f `n")
+        for ($k = 1; $k -lt $total; $k++) { [void]$sb.Append(("{0:D10} 00000 n `n" -f [long]$offs[$k])) }
+        [void]$sb.Append("trailer`n<< /Size $total /Root 1 0 R >>`nstartxref`n$xref`n%%EOF`n")
+        & $w $sb.ToString()
+    } finally { $fs.Dispose() }
 }
 
 # Faz a tarefa de PDF pedida e devolve os arquivos criados
@@ -978,6 +1165,24 @@ function Invoke-PdfOp([string]$Op, [string[]]$Files, [string]$Out, $Opt) {
         }
         'images' {
             New-ImagesPdf $Files $Out
+            return @($Out)
+        }
+        'toimages' {
+            return @(Save-PdfImages $Files[0] $Out $Opt.Fmt ([int]$Opt.Dpi))
+        }
+        'stamp' {
+            Status 'Preparando o PDF...' -1
+            $id = [guid]::NewGuid().ToString('N').Substring(0, 8)
+            $t1 = Join-Path ([IO.Path]::GetTempPath()) "harry-st1-$id.pdf"
+            $t2 = Join-Path ([IO.Path]::GetTempPath()) "harry-st2-$id.pdf"
+            try {
+                # Páginas giradas ficam "em pé" de verdade antes, para o número sair no lugar certo
+                Invoke-Qpdf @($Files[0], '--flatten-rotation', $t1) | Out-Null
+                Status 'Colocando números e marca d''água...' -1
+                $sizes = Get-PdfPageSizes $t1
+                New-StampPdf $sizes $t2 $Opt
+                Invoke-Qpdf @($t1, '--overlay', $t2, '--', $Out) | Out-Null
+            } finally { Remove-Item -LiteralPath $t1, $t2 -Force -ErrorAction SilentlyContinue }
             return @($Out)
         }
         'imageseach' {
@@ -1779,6 +1984,15 @@ trap {
 }
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms, System.Drawing
 
+# Pedido do botão direito do mouse: fica guardado para a janela (esta ou a que já está aberta) atender
+$InboxDir = Join-Path $AppDir 'entrada'
+if ($Acao -and $Arquivo) {
+    try {
+        New-Item -ItemType Directory -Force -Path $InboxDir | Out-Null
+        $nomeIn = '{0:yyyyMMddHHmmssfff}-{1}.txt' -f (Get-Date), [guid]::NewGuid().ToString('N').Substring(0, 6)
+        [IO.File]::WriteAllLines((Join-Path $InboxDir $nomeIn), [string[]]@($Acao, $Arquivo), (New-Object Text.UTF8Encoding $false))
+    } catch {}
+}
 # Só um Harry Downloads aberto por vez: se já houver um, ele aparece e este fecha
 $script:instMutex = $null
 if (-not $SelfTest -and -not $Diagnose) {
@@ -1813,6 +2027,9 @@ public class HarryItem : INotifyPropertyChanged {
     public string State { get; set; }
     public string Archive { get; set; }
     public string Folder { get; set; }
+    public string Glyph { get; set; }
+    string _thumb;
+    public string Thumb { get { return _thumb; } set { _thumb = value; N("Thumb"); } }
     public string Title { get { return _title; } set { _title = value; N("Title"); } }
     public string Status { get { return _status; } set { _status = value; N("Status"); } }
     public double Percent { get { return _pct; } set { _pct = value; N("Percent"); } }
@@ -1843,6 +2060,7 @@ namespace HarryNative {
         [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string id);
         [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
+        [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);
     }
 }
 "@
@@ -1905,8 +2123,102 @@ try {
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
     </Style>
+    <SolidColorBrush x:Key="ScrollBrush" Color="#C9C6D6"/>
+    <SolidColorBrush x:Key="ScrollHoverBrush" Color="#A9A5BC"/>
+    <!-- Barras de rolagem finas e arredondadas, na cor do tema -->
+    <Style x:Key="ScrollThumb" TargetType="Thumb">
+      <Setter Property="OverridesDefaultStyle" Value="True"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Thumb">
+            <Border x:Name="t" CornerRadius="4" Background="{DynamicResource ScrollBrush}"/>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="t" Property="Background" Value="{DynamicResource ScrollHoverBrush}"/></Trigger>
+              <Trigger Property="IsDragging" Value="True"><Setter TargetName="t" Property="Background" Value="{DynamicResource ScrollHoverBrush}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="ScrollPage" TargetType="RepeatButton">
+      <Setter Property="OverridesDefaultStyle" Value="True"/>
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="IsTabStop" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ScrollBar">
+      <Setter Property="OverridesDefaultStyle" Value="True"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Width" Value="10"/>
+      <Setter Property="MinWidth" Value="10"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ScrollBar">
+            <Grid Background="Transparent">
+              <Track x:Name="PART_Track" IsDirectionReversed="True" Margin="2,3">
+                <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource ScrollPage}" Command="ScrollBar.PageUpCommand"/></Track.DecreaseRepeatButton>
+                <Track.Thumb><Thumb Style="{StaticResource ScrollThumb}"/></Track.Thumb>
+                <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource ScrollPage}" Command="ScrollBar.PageDownCommand"/></Track.IncreaseRepeatButton>
+              </Track>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="Orientation" Value="Horizontal">
+          <Setter Property="Width" Value="Auto"/>
+          <Setter Property="MinWidth" Value="0"/>
+          <Setter Property="Height" Value="10"/>
+          <Setter Property="MinHeight" Value="10"/>
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="ScrollBar">
+                <Grid Background="Transparent">
+                  <Track x:Name="PART_Track" IsDirectionReversed="False" Margin="3,2">
+                    <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource ScrollPage}" Command="ScrollBar.PageLeftCommand"/></Track.DecreaseRepeatButton>
+                    <Track.Thumb><Thumb Style="{StaticResource ScrollThumb}"/></Track.Thumb>
+                    <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource ScrollPage}" Command="ScrollBar.PageRightCommand"/></Track.IncreaseRepeatButton>
+                  </Track>
+                </Grid>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <!-- Caixinhas de marcar viram chaves liga/desliga -->
     <Style TargetType="CheckBox">
       <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <Grid Background="Transparent">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+              <Border x:Name="track" Width="36" Height="20" CornerRadius="10" Background="{DynamicResource TrackBrush}" BorderBrush="{DynamicResource InBrBrush}" BorderThickness="1" VerticalAlignment="Center">
+                <Ellipse x:Name="knob" Width="14" Height="14" Fill="{DynamicResource SubBrush}" HorizontalAlignment="Left" Margin="2,0,0,0"/>
+              </Border>
+              <ContentPresenter x:Name="cp" Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="track" Property="BorderBrush" Value="{DynamicResource AccHoverBrush}"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="track" Property="Background" Value="{DynamicResource AccBrush}"/>
+                <Setter TargetName="track" Property="BorderBrush" Value="{DynamicResource AccBrush}"/>
+                <Setter TargetName="knob" Property="Fill" Value="White"/>
+                <Setter TargetName="knob" Property="HorizontalAlignment" Value="Right"/>
+                <Setter TargetName="knob" Property="Margin" Value="0,0,2,0"/>
+              </Trigger>
+              <Trigger Property="Content" Value="{x:Null}"><Setter TargetName="cp" Property="Margin" Value="0"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
     <Style TargetType="Expander">
       <Setter Property="Foreground" Value="{DynamicResource SubBrush}"/>
@@ -2100,7 +2412,7 @@ try {
         <Setter.Value>
           <ControlTemplate TargetType="RadioButton">
             <Grid>
-              <Border x:Name="b" Background="Transparent" CornerRadius="10" Padding="14,10">
+              <Border x:Name="b" Background="Transparent" CornerRadius="10" Padding="14,9">
                 <StackPanel Orientation="Horizontal">
                   <TextBlock x:Name="ico" Text="{TemplateBinding Tag}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Width="20" Margin="0,0,12,0" VerticalAlignment="Center" TextAlignment="Center" Foreground="#8E88AD"/>
                   <ContentPresenter VerticalAlignment="Center"/>
@@ -2195,7 +2507,7 @@ try {
     <!-- Menu lateral -->
     <Border Background="#1B1730">
       <DockPanel>
-        <Grid DockPanel.Dock="Top" Margin="22,26,18,24">
+        <Grid DockPanel.Dock="Top" Margin="22,24,18,16">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto"/>
             <ColumnDefinition/>
@@ -2210,21 +2522,39 @@ try {
             <TextBlock Text="Vídeos, músicas e filmes livres" Foreground="#8E88AD" FontSize="11" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
           </StackPanel>
         </Grid>
-        <Border DockPanel.Dock="Bottom" Margin="16,0,16,18" Padding="12,9" CornerRadius="10" Background="#241F3A">
+        <Button x:Name="PaletteBtn" DockPanel.Dock="Top" Margin="16,0,16,10" Cursor="Hand" Focusable="False" ToolTip="Procure qualquer ferramenta pelo nome (Ctrl+K)">
+          <Button.Template>
+            <ControlTemplate TargetType="Button">
+              <Border x:Name="b" Background="#241F3A" CornerRadius="10" Padding="12,8">
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" Foreground="#8E88AD" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="1" Text="Buscar ferramenta..." Foreground="#8E88AD" FontSize="13" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                  <Border Grid.Column="2" Background="#2E2750" CornerRadius="5" Padding="6,1" VerticalAlignment="Center"><TextBlock Text="Ctrl+K" Foreground="#A9A4C0" FontSize="11"/></Border>
+                </Grid>
+              </Border>
+              <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#2E2750"/></Trigger></ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Button.Template>
+        </Button>
+        <Border DockPanel.Dock="Bottom" Margin="16,8,16,18" Padding="12,9" CornerRadius="10" Background="#241F3A">
           <TextBlock x:Name="ToolsStatus" Foreground="#A9A4C0" FontSize="12" TextWrapping="Wrap" Text="● Preparando ferramentas..."/>
         </Border>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel>
           <RadioButton x:Name="NavDownload" Style="{StaticResource NavBtn}" IsChecked="True" Tag="&#xE896;" Content="Baixar vídeos e músicas"/>
           <RadioButton x:Name="NavMovies" Style="{StaticResource NavBtn}" Tag="&#xE8B2;" Content="Filmes e séries livres"/>
           <RadioButton x:Name="NavChannels" Style="{StaticResource NavBtn}" Tag="&#xE93E;" Content="Canais seguidos"/>
           <RadioButton x:Name="NavSend" Style="{StaticResource NavBtn}" Tag="&#xE898;" Content="Enviar arquivos"/>
           <RadioButton x:Name="NavPdf" Style="{StaticResource NavBtn}" Tag="&#xEA90;" Content="Ferramentas de PDF"/>
+          <RadioButton x:Name="NavConv" Style="{StaticResource NavBtn}" Tag="&#xE895;" Content="Converter vídeo e áudio"/>
           <RadioButton x:Name="NavWatch" Style="{StaticResource NavBtn}" Tag="&#xE7F4;" Content="Onde assistir"/>
           <RadioButton x:Name="NavHistory" Style="{StaticResource NavBtn}" Tag="&#xE81C;" Content="Histórico"/>
           <RadioButton x:Name="NavTutorials" Style="{StaticResource NavBtn}" Tag="&#xE768;" Content="Tutoriais"/>
           <RadioButton x:Name="NavSettings" Style="{StaticResource NavBtn}" Tag="&#xE713;" Content="Configurações"/>
           <RadioButton x:Name="NavOwner" Style="{StaticResource NavBtn}" Tag="&#xE9D2;" Content="Painel do dono" Visibility="Collapsed"/>
         </StackPanel>
+        </ScrollViewer>
       </DockPanel>
     </Border>
 
@@ -2357,27 +2687,35 @@ try {
           </Border>
 
           <Button x:Name="DownloadBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE896;" Content="Baixar agora" FontSize="16" Padding="40,14" HorizontalAlignment="Left" Margin="0,18,0,0"/>
+          <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+            <CheckBox x:Name="SchedChk" Content="Agendar: começar a fila às" VerticalAlignment="Center"/>
+            <TextBox x:Name="SchedTime" Style="{StaticResource SmallInput}" Width="64" Margin="10,0,0,0" Text="02:00" HorizontalContentAlignment="Center" VerticalAlignment="Center"/>
+            <TextBlock x:Name="SchedInfo" Style="{StaticResource Sub}" Margin="12,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="470"/>
+          </StackPanel>
 
           <Border x:Name="QueueCard" Style="{StaticResource Card}" Margin="0,14,0,0" Padding="14" Visibility="Collapsed">
             <StackPanel>
               <TextBlock Style="{StaticResource Label}" Margin="6,0,0,8"><Run Text="&#xE8FD;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="{DynamicResource SecFgBrush}"/><Run Text="   Fila de downloads"/></TextBlock>
-              <ListView x:Name="QueueList" BorderThickness="0" FontSize="13" MaxHeight="260">
-                <ListView.View>
-                  <GridView>
-                    <GridViewColumn Header="Título" Width="340" DisplayMemberBinding="{Binding Title}"/>
-                    <GridViewColumn Header="Tipo" Width="170" DisplayMemberBinding="{Binding Kind}"/>
-                    <GridViewColumn Header="Andamento" Width="230">
-                      <GridViewColumn.CellTemplate>
-                        <DataTemplate>
-                          <StackPanel Width="210">
-                            <TextBlock Text="{Binding Status}" FontSize="12" TextTrimming="CharacterEllipsis"/>
-                            <ProgressBar Value="{Binding Percent}" Height="5" Margin="0,3,0,0" Minimum="0" Maximum="100" Foreground="{DynamicResource AccBrush}" Background="{DynamicResource TrackBrush}" BorderThickness="0"/>
-                          </StackPanel>
-                        </DataTemplate>
-                      </GridViewColumn.CellTemplate>
-                    </GridViewColumn>
-                  </GridView>
-                </ListView.View>
+              <ListView x:Name="QueueList" BorderThickness="0" FontSize="13" MaxHeight="340" Background="Transparent" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListView.ItemTemplate>
+                  <DataTemplate>
+                    <Grid Margin="0,4">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                      <Border Width="96" Height="54" CornerRadius="8" Background="{DynamicResource SecBgBrush}" ClipToBounds="True">
+                        <Grid>
+                          <TextBlock Text="{Binding Glyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="22" Foreground="{DynamicResource SecFgBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          <Image Source="{Binding Thumb}" Stretch="UniformToFill"/>
+                        </Grid>
+                      </Border>
+                      <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock FontSize="12" Foreground="{DynamicResource SubBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"><Run Text="{Binding Kind, Mode=OneWay}"/><Run Text="   •   "/><Run Text="{Binding Status, Mode=OneWay}"/></TextBlock>
+                        <ProgressBar Value="{Binding Percent, Mode=OneWay}" Height="5" Margin="0,7,0,0" Minimum="0" Maximum="100" Foreground="{DynamicResource AccBrush}" Background="{DynamicResource TrackBrush}" BorderThickness="0"/>
+                      </StackPanel>
+                      <Button Grid.Column="2" Style="{StaticResource SecondaryBtn}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" FontSize="12" Content="&#xE711;" Padding="10,9" VerticalAlignment="Center" ToolTip="Tirar da fila (ou cancelar, se estiver baixando)"/>
+                    </Grid>
+                  </DataTemplate>
+                </ListView.ItemTemplate>
               </ListView>
               <StackPanel Orientation="Horizontal" Margin="6,10,0,0">
                 <Button x:Name="QRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Remover selecionado"/>
@@ -2623,6 +2961,8 @@ try {
             <RadioButton x:Name="PdfModeMerge" Style="{StaticResource TabChip}" Tag="&#xEA86;" Content="Juntar" IsChecked="True"/>
             <RadioButton x:Name="PdfModeSplit" Style="{StaticResource TabChip}" Tag="&#xE8C6;" Content="Separar"/>
             <RadioButton x:Name="PdfModeEdit" Style="{StaticResource TabChip}" Tag="&#xE7C3;" Content="Editar páginas"/>
+            <RadioButton x:Name="PdfModeStamp" Style="{StaticResource TabChip}" Tag="&#xE8FD;" Content="Numerar e marca d'água"/>
+            <RadioButton x:Name="PdfModeToImg" Style="{StaticResource TabChip}" Tag="&#xE91B;" Content="PDF em imagens"/>
             <RadioButton x:Name="PdfModeImg" Style="{StaticResource TabChip}" Tag="&#xEB9F;" Content="JPG e PNG em PDF"/>
             <RadioButton x:Name="PdfModeLock" Style="{StaticResource TabChip}" Tag="&#xE72E;" Content="Senha"/>
           </WrapPanel>
@@ -2711,6 +3051,67 @@ try {
             </StackPanel>
           </Border>
 
+          <!-- Numerar e marca d'água -->
+          <Border x:Name="PdfStamp" Style="{StaticResource Card}" Margin="0,6,0,0" Visibility="Collapsed">
+            <StackPanel>
+              <TextBlock Text="Numere as páginas e coloque marca d'água" Style="{StaticResource Label}"/>
+              <Grid Margin="0,4,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBox x:Name="PdfStampFile" Style="{StaticResource Input}" IsReadOnly="True"/>
+                <Button x:Name="PdfStampPickBtn" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Tag="&#xE8E5;" Content="Escolher PDF" Margin="8,0,0,0"/>
+              </Grid>
+              <CheckBox x:Name="PdfNumChk" Content="Numerar as páginas" IsChecked="True" Margin="0,16,0,10"/>
+              <WrapPanel x:Name="PdfNumOpts" Margin="46,0,0,0">
+                <TextBlock Text="Onde:" VerticalAlignment="Center" Margin="0,0,8,8"/>
+                <ComboBox x:Name="PdfNumPos" Width="190" Margin="0,0,18,8">
+                  <ComboBoxItem Content="Embaixo, no meio" IsSelected="True"/>
+                  <ComboBoxItem Content="Embaixo, à direita"/>
+                  <ComboBoxItem Content="Em cima, à direita"/>
+                </ComboBox>
+                <TextBlock Text="Formato:" VerticalAlignment="Center" Margin="0,0,8,8"/>
+                <ComboBox x:Name="PdfNumFmt" Width="170" Margin="0,0,18,8">
+                  <ComboBoxItem Content="1, 2, 3..." IsSelected="True"/>
+                  <ComboBoxItem Content="Página 1 de 10"/>
+                  <ComboBoxItem Content="1/10"/>
+                </ComboBox>
+                <TextBlock Text="Numerar a partir da página" VerticalAlignment="Center" Margin="0,0,8,8"/>
+                <TextBox x:Name="PdfNumStart" Style="{StaticResource SmallInput}" Width="50" Text="1" HorizontalContentAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,8"/>
+              </WrapPanel>
+              <CheckBox x:Name="PdfMarkChk" Content="Colocar marca d'água (texto clarinho na diagonal de cada página)" Margin="0,12,0,10"/>
+              <StackPanel x:Name="PdfMarkOpts" Orientation="Horizontal" Margin="46,0,0,0">
+                <TextBlock Text="Texto:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <TextBox x:Name="PdfMarkText" Style="{StaticResource Input}" Width="320" Text="CONFIDENCIAL"/>
+              </StackPanel>
+              <Button x:Name="PdfStampBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE8FD;" Content="Aplicar no PDF" HorizontalAlignment="Left" Margin="0,16,0,0"/>
+            </StackPanel>
+          </Border>
+
+          <!-- PDF em imagens -->
+          <Border x:Name="PdfToImg" Style="{StaticResource Card}" Margin="0,6,0,0" Visibility="Collapsed">
+            <StackPanel>
+              <TextBlock Text="Transforme as páginas de um PDF em imagens" Style="{StaticResource Label}"/>
+              <Grid Margin="0,4,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBox x:Name="PdfToImgFile" Style="{StaticResource Input}" IsReadOnly="True"/>
+                <Button x:Name="PdfToImgPickBtn" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Tag="&#xE8E5;" Content="Escolher PDF" Margin="8,0,0,0"/>
+              </Grid>
+              <TextBlock x:Name="PdfToImgInfo" Style="{StaticResource Sub}" Margin="0,6,0,12" Text="Cada página vira uma imagem, numa pasta nova ao lado do PDF."/>
+              <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                <RadioButton x:Name="PdfToImgJpg" Content="JPG (arquivo menor)" IsChecked="True" Foreground="{DynamicResource InkBrush}" Margin="0,0,24,0"/>
+                <RadioButton x:Name="PdfToImgPng" Content="PNG (máxima nitidez)" Foreground="{DynamicResource InkBrush}"/>
+              </StackPanel>
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="Resolução:" VerticalAlignment="Center"/>
+                <ComboBox x:Name="PdfToImgDpi" Width="300" Margin="10,0,0,0">
+                  <ComboBoxItem Content="Normal (150 DPI): boa para a tela" IsSelected="True"/>
+                  <ComboBoxItem Content="Alta (300 DPI): boa para imprimir"/>
+                  <ComboBoxItem Content="Leve (96 DPI): arquivos pequenos"/>
+                </ComboBox>
+              </StackPanel>
+              <Button x:Name="PdfToImgBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE91B;" Content="Converter em imagens" HorizontalAlignment="Left" Margin="0,16,0,0"/>
+            </StackPanel>
+          </Border>
+
           <!-- Fotos em PDF -->
           <Border x:Name="PdfImg" Style="{StaticResource Card}" Margin="0,6,0,0" Visibility="Collapsed">
             <StackPanel>
@@ -2760,6 +3161,55 @@ try {
                 <Button x:Name="PdfOpenBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE8E5;" Content="Abrir PDF"/>
                 <Button x:Name="PdfFolderBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE838;" Content="Mostrar na pasta" Margin="8,0,0,0"/>
               </StackPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- ===================== Painel: Converter ===================== -->
+      <ScrollViewer x:Name="PanelConv" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+        <StackPanel x:Name="ConvDrop" Margin="30,26,30,24" AllowDrop="True" Background="Transparent">
+          <TextBlock Text="Converter vídeo e áudio" Style="{StaticResource H1}"/>
+          <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,16" TextWrapping="Wrap" Text="Converta arquivos que já estão no computador: vídeo para MP4, ou só o áudio em MP3, M4A ou WAV. Tudo é feito aqui, sem internet."/>
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <TextBlock Text="Arquivos" Style="{StaticResource Label}"/>
+              <TextBlock Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,0,0,10" Text="Adicione vídeos ou músicas (ou arraste para cá). Aceita MP4, MKV, MOV, AVI, WEBM, MP3, M4A, WAV, FLAC, OGG e outros."/>
+              <ListBox x:Name="ConvList" Height="150" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}" Background="Transparent" Foreground="{DynamicResource InkBrush}" HorizontalContentAlignment="Stretch">
+                <ListBox.ItemTemplate><DataTemplate><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="{Binding Ico}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource SecFgBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="{Binding Texto}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/><TextBlock Grid.Column="2" Text="{Binding Estado}" Foreground="{DynamicResource SubBrush}" FontSize="12" Margin="10,0,4,0" VerticalAlignment="Center"/></Grid></DataTemplate></ListBox.ItemTemplate>
+              </ListBox>
+              <WrapPanel Margin="0,10,0,0">
+                <Button x:Name="ConvAddBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE710;" Content="Adicionar arquivos" Margin="0,0,8,8"/>
+                <Button x:Name="ConvRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Remover" Margin="0,0,8,8"/>
+                <Button x:Name="ConvClearBtn" Style="{StaticResource SecondaryBtn}" Content="Limpar" Margin="0,0,8,8"/>
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+            <StackPanel>
+              <TextBlock Text="Converter para" Style="{StaticResource Label}"/>
+              <WrapPanel Margin="0,4,0,0">
+                <RadioButton x:Name="ConvMp4" Style="{StaticResource TabChip}" Tag="&#xE714;" Content="MP4 (vídeo)" IsChecked="True"/>
+                <RadioButton x:Name="ConvMp3" Style="{StaticResource TabChip}" Tag="&#xEC4F;" Content="MP3 (só o áudio)"/>
+                <RadioButton x:Name="ConvM4a" Style="{StaticResource TabChip}" Tag="&#xE7F6;" Content="M4A (só o áudio)"/>
+                <RadioButton x:Name="ConvWav" Style="{StaticResource TabChip}" Tag="&#xE767;" Content="WAV (sem compressão)"/>
+              </WrapPanel>
+              <StackPanel x:Name="ConvBrRow" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
+                <TextBlock Text="Qualidade do áudio:" VerticalAlignment="Center"/>
+                <ComboBox x:Name="ConvBr" Width="240" Margin="10,0,0,0">
+                  <ComboBoxItem Content="320 kbps (máxima)"/>
+                  <ComboBoxItem Content="192 kbps (recomendado)" IsSelected="True"/>
+                  <ComboBoxItem Content="128 kbps (arquivo menor)"/>
+                </ComboBox>
+              </StackPanel>
+              <TextBlock x:Name="ConvHint" Style="{StaticResource Sub}" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap" Text="MP4 funciona em qualquer celular, TV e computador. O arquivo novo fica na mesma pasta do original."/>
+              <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                <Button x:Name="ConvBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE895;" Content="Converter"/>
+                <Button x:Name="ConvCancelBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE711;" Content="Cancelar" Margin="8,0,0,0" Visibility="Collapsed"/>
+              </StackPanel>
+              <ProgressBar x:Name="ConvProgress" Height="8" Margin="0,14,0,0" Minimum="0" Maximum="100" Foreground="{DynamicResource AccBrush}" Background="{DynamicResource TrackBrush}" BorderThickness="0" Visibility="Collapsed"/>
+              <TextBlock x:Name="ConvStatus" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,8,0,0"/>
+              <Button x:Name="ConvOpenBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE838;" Content="Mostrar na pasta" HorizontalAlignment="Left" Margin="0,10,0,0" Visibility="Collapsed"/>
             </StackPanel>
           </Border>
         </StackPanel>
@@ -3102,6 +3552,7 @@ try {
               </StackPanel>
               <CheckBox x:Name="TrayChk" Content="Ao fechar a janela, continuar perto do relógio (e oferecer baixar os links que eu copiar)" Margin="0,14,0,0"/>
               <CheckBox x:Name="AutostartChk" Content="Abrir o Harry Downloads junto com o Windows (fica perto do relógio)" Margin="0,8,0,0"/>
+              <CheckBox x:Name="CtxMenuChk" Content="Mostrar o Harry Downloads no botão direito do mouse (em PDFs, imagens, vídeos e músicas)" Margin="0,8,0,0"/>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource Card}" Margin="0,14,0,0" Visibility="Collapsed">
@@ -3150,6 +3601,42 @@ try {
           <Button x:Name="CancelBtn" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Tag="&#xE711;" Content="Cancelar" Margin="16,0,0,0" IsEnabled="False" VerticalAlignment="Center"/>
         </Grid>
       </Border>
+    </Grid>
+
+    <!-- Busca rápida (Ctrl+K) -->
+    <Grid x:Name="Palette" Grid.ColumnSpan="2" Visibility="Collapsed" Background="#99000000" Panel.ZIndex="50">
+      <Grid Width="580" VerticalAlignment="Top" Margin="0,80,0,0">
+        <Border Background="{DynamicResource CardBrush}" CornerRadius="14">
+          <Border.Effect><DropShadowEffect BlurRadius="28" ShadowDepth="6" Opacity="0.35"/></Border.Effect>
+        </Border>
+        <Border Background="{DynamicResource CardBrush}" CornerRadius="14" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" Padding="10">
+          <StackPanel>
+            <Grid Margin="6,4,6,8">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+              <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Foreground="{DynamicResource SecFgBrush}" VerticalAlignment="Center"/>
+              <TextBox x:Name="PaletteBox" Grid.Column="1" Margin="10,0,0,0" FontSize="16" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource InkBrush}" CaretBrush="{DynamicResource InkBrush}" VerticalContentAlignment="Center"/>
+              <TextBlock x:Name="PaletteHint" Grid.Column="1" Margin="12,0,0,0" FontSize="16" Foreground="{DynamicResource SubBrush}" IsHitTestVisible="False" VerticalAlignment="Center" Text="O que você quer fazer? (ex.: juntar PDF, MP3, histórico)"/>
+            </Grid>
+            <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,0,0,6"/>
+            <ListBox x:Name="PaletteList" MaxHeight="380" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource InkBrush}" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <Grid Margin="4,5">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <Border Width="30" Height="30" CornerRadius="8" Background="{DynamicResource SecBgBrush}">
+                      <TextBlock Text="{Binding Ico}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="{DynamicResource SecFgBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock Grid.Column="1" Text="{Binding Nome}" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="14"/>
+                    <TextBlock Grid.Column="2" Text="{Binding Onde}" Margin="10,0,6,0" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource SubBrush}"/>
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock x:Name="PaletteEmpty" Text="Nada encontrado. Tente outra palavra." Style="{StaticResource Sub}" Margin="10,8" Visibility="Collapsed"/>
+            <TextBlock Text="Enter abre   •   ↑ ↓ escolhem   •   Esc fecha" FontSize="11" Foreground="{DynamicResource SubBrush}" Margin="8,8,0,2"/>
+          </StackPanel>
+        </Border>
+      </Grid>
     </Grid>
   </Grid>
 </Window>
@@ -3210,7 +3697,7 @@ $script:Os = @{ ApiKey = 'MyLHkXVWHCq9VXVhYF8XUADYnCXGbiqY'; User = ''; Pass = '
 $script:Tmdb = '1485bfd80bb152ed6521227ffee9d682'
 $script:Cfg = @{ Theme = 'auto'; Notify = $true; ClipWatch = $true; GhRepo = 'harryson012/-harry-downloads'; AutoUpd = $true
                  ToolsUpd = ''; DenoUpd = ''; LastSeen = ''
-                 Parallel = 2; Organize = $true; DupCheck = $true; Accent = 'roxo'; TrayClose = $true; Autostart = $false; TrayTip = $false; CanvaTip = $false; Owner = $false; Wizard = $false }
+                 Parallel = 2; Organize = $true; DupCheck = $true; Accent = 'roxo'; TrayClose = $true; Autostart = $false; TrayTip = $false; CanvaTip = $false; Owner = $false; Wizard = $false; CtxMenu = $true; SchedAt = '' }
 $script:hadConfig = Test-Path -LiteralPath $ConfigPath
 try {
     if (Test-Path -LiteralPath $ConfigPath) {
@@ -3224,8 +3711,8 @@ try {
         if ($null -ne $cfgFile.Notify) { $script:Cfg.Notify = [bool]$cfgFile.Notify }
         if ($null -ne $cfgFile.ClipWatch) { $script:Cfg.ClipWatch = [bool]$cfgFile.ClipWatch }
         if ($null -ne $cfgFile.AutoUpd) { $script:Cfg.AutoUpd = [bool]$cfgFile.AutoUpd }
-        foreach ($k in @('ToolsUpd', 'DenoUpd', 'LastSeen', 'Accent')) { if ($cfgFile.$k) { $script:Cfg[$k] = "$($cfgFile.$k)" } }
-        foreach ($k in @('Organize', 'DupCheck', 'TrayClose', 'Autostart', 'TrayTip', 'CanvaTip', 'Owner', 'Wizard')) { if ($null -ne $cfgFile.$k) { $script:Cfg[$k] = [bool]$cfgFile.$k } }
+        foreach ($k in @('ToolsUpd', 'DenoUpd', 'LastSeen', 'Accent', 'SchedAt')) { if ($cfgFile.$k) { $script:Cfg[$k] = "$($cfgFile.$k)" } }
+        foreach ($k in @('Organize', 'DupCheck', 'TrayClose', 'Autostart', 'TrayTip', 'CanvaTip', 'Owner', 'Wizard', 'CtxMenu')) { if ($null -ne $cfgFile.$k) { $script:Cfg[$k] = [bool]$cfgFile.$k } }
         if ($cfgFile.Parallel) { $script:Cfg.Parallel = [Math]::Min(3, [Math]::Max(1, [int]$cfgFile.Parallel)) }
         if ($cfgFile.OsUser) { $script:Os.User = "$($cfgFile.OsUser)" }
         if ($cfgFile.OsPass) {
@@ -3429,7 +3916,7 @@ function Save-Config {
        Theme = $script:Cfg.Theme; Notify = $script:Cfg.Notify; ClipWatch = $script:Cfg.ClipWatch; GhRepo = $script:Cfg.GhRepo; AutoUpd = $script:Cfg.AutoUpd
        ToolsUpd = $script:Cfg.ToolsUpd; DenoUpd = $script:Cfg.DenoUpd; LastSeen = $script:Cfg.LastSeen
        Parallel = $script:Cfg.Parallel; Organize = $script:Cfg.Organize; DupCheck = $script:Cfg.DupCheck; Accent = $script:Cfg.Accent
-       TrayClose = $script:Cfg.TrayClose; Autostart = $script:Cfg.Autostart; TrayTip = $script:Cfg.TrayTip; CanvaTip = $script:Cfg.CanvaTip; Owner = $script:Cfg.Owner; Wizard = $script:Cfg.Wizard } | ConvertTo-Json | Set-Content -LiteralPath $ConfigPath -Encoding UTF8
+       TrayClose = $script:Cfg.TrayClose; Autostart = $script:Cfg.Autostart; TrayTip = $script:Cfg.TrayTip; CanvaTip = $script:Cfg.CanvaTip; Owner = $script:Cfg.Owner; Wizard = $script:Cfg.Wizard; CtxMenu = $script:Cfg.CtxMenu; SchedAt = $script:Cfg.SchedAt } | ConvertTo-Json | Set-Content -LiteralPath $ConfigPath -Encoding UTF8
 }
 function Update-FolderUi {
     $ui.FolderText.Text = $script:Out
@@ -3472,7 +3959,7 @@ function Is-Downloading { return ($script:dlRunning -or $script:running.Count -g
 function Set-Busy([bool]$b) {
     $script:busy = $b -or (Is-Downloading)
     $b = $script:busy
-    if (Is-Downloading) { Set-Btn $ui.DownloadBtn 0xE710 'Adicionar à fila' } else { Set-Btn $ui.DownloadBtn 0xE896 'Baixar agora' }
+    if ((Is-Downloading) -or $script:schedAt) { Set-Btn $ui.DownloadBtn 0xE710 'Adicionar à fila' } else { Set-Btn $ui.DownloadBtn 0xE896 'Baixar agora' }
     $ui.UpdateToolsBtn.IsEnabled = -not $b
     $ui.CancelBtn.IsEnabled = $b
     Update-DetButtons
@@ -3518,9 +4005,9 @@ $Accents = [ordered]@{
 }
 $Palettes = @{
     light = @{ BgBrush = '#F4F5FA'; CardBrush = '#FFFFFF'; InkBrush = '#1B1730'; SubBrush = '#6B6880'; LineBrush = '#E8E7F0'; InBrBrush = '#D9D7E6'
-               OptBrBrush = '#E3E1EE'; SecBgBrush = '#ECE9FE'; SecFgBrush = '#4B33C9'; SelBrush = '#F3F0FF'; TrackBrush = '#ECEAF5' }
+               OptBrBrush = '#E3E1EE'; SecBgBrush = '#ECE9FE'; SecFgBrush = '#4B33C9'; SelBrush = '#F3F0FF'; TrackBrush = '#ECEAF5'; ScrollBrush = '#C9C6D6'; ScrollHoverBrush = '#A9A5BC' }
     dark  = @{ BgBrush = '#14121C'; CardBrush = '#1F1B2C'; InkBrush = '#ECEAF6'; SubBrush = '#A9A4C0'; LineBrush = '#2F2A42'; InBrBrush = '#3B3552'
-               OptBrBrush = '#3B3552'; SecBgBrush = '#2D2650'; SecFgBrush = '#CFC4FF'; SelBrush = '#2A2346'; TrackBrush = '#2F2A42' }
+               OptBrBrush = '#3B3552'; SecBgBrush = '#2D2650'; SecFgBrush = '#CFC4FF'; SelBrush = '#2A2346'; TrackBrush = '#2F2A42'; ScrollBrush = '#4A4462'; ScrollHoverBrush = '#6A6388' }
 }
 $script:isDark = $false
 function Set-TitleBarDark([bool]$dark) {
@@ -3618,6 +4105,8 @@ function New-QItem($url, $mode, $q, $br, $pl, $subs, $items, $cs, $ce, $title) {
     if ($items) { $k += ' • vídeos escolhidos' } elseif ($pl) { $k += ' • playlist' }
     if ($cs -or $ce) { $k += " • trecho $(if ($cs) { $cs } else { '0:00' })–$(if ($ce) { $ce } else { 'fim' })" }
     $it.Kind = $k
+    $it.Glyph = if ($mode -eq 'video') { [string][char]0xE714 } else { [string][char]0xEC4F }
+    if ($script:pv -and $script:pv.Thumb -and $script:pv.Url -eq $url) { $it.Thumb = [string]$script:pv.Thumb }
     $it.Title = $title
     $it.State = 'pending'
     $it.Status = 'Aguardando'
@@ -3678,6 +4167,13 @@ function Start-QueueJob($it) {
 $script:jobSeq = 0
 function Pump-Queue {
     if (-not $script:toolsReady -or $script:dlRunning) { return }
+    if ($script:schedAt -and (Get-Date) -lt $script:schedAt) {
+        $np = @($script:queue | Where-Object { $_.State -eq 'pending' }).Count
+        foreach ($q in $script:queue) { if ($q.State -eq 'pending') { $q.Status = "Agendado para $($script:schedAt.ToString('HH:mm'))" } }
+        if ($np -gt 0 -and $script:running.Count -eq 0) { $ui.StatusText.Text = "Fila agendada: $np download(s) começam às $($script:schedAt.ToString('HH:mm'))." }
+        if ($script:running.Count -gt 0) { Set-Busy $true; Update-QueueStatus }
+        return
+    }
     $max = [Math]::Min(3, [Math]::Max(1, [int]$script:Cfg.Parallel))
     while ($script:running.Count -lt $max) {
         $next = $null
@@ -4049,6 +4545,8 @@ function Handle-Msg($m) {
         'thumb' { $x = $ui.SendList.SelectedItem; if ($m.File -and $x -and $x.Path -eq $m.Src) { Set-SendThumbImage $m.File } elseif ($x -and $x.Path -eq $m.Src) { $ui.SendThumbText.Text = 'Sem prévia' } }
         'xdone' { Handle-XDone $m }
         'pdfdone' { Handle-PdfDone $m }
+        'convprog' { Handle-ConvProg $m }
+        'convdone' { Handle-ConvDone $m }
         'pdfpages' { Handle-PdfPages $m }
         'pdfthumb' { Handle-PdfThumb $m }
         'pdfprog' { if ($script:pdfBusy) { $ui.PdfStatus.Text = $m.S } elseif ($ui.PdfModeEdit.IsChecked) { $ui.PdfEditInfo.Text = $m.S } }
@@ -4184,9 +4682,25 @@ function Handle-Msg($m) {
     }
 }
 
+# Barra de status: a barrinha só aparece quando algo está acontecendo, e os avisos somem sozinhos
+$script:statusAt = Get-Date
+$script:statusTick = 0
+try {
+    $dpd = [System.ComponentModel.DependencyPropertyDescriptor]::FromProperty([System.Windows.Controls.TextBlock]::TextProperty, [System.Windows.Controls.TextBlock])
+    $dpd.AddValueChanged($ui.StatusText, [EventHandler]{ $script:statusAt = Get-Date })
+} catch {}
+function Update-StatusBar {
+    $active = (Is-Downloading) -or $ui.Progress.IsIndeterminate -or $script:busy
+    $ui.Progress.Visibility = if ($active) { 'Visible' } else { 'Collapsed' }
+    $ui.CancelBtn.Visibility = if ($ui.CancelBtn.IsEnabled) { 'Visible' } else { 'Collapsed' }
+    if (-not $active -and $ui.StatusText.Text -ne 'Pronto.' -and ((Get-Date) - $script:statusAt).TotalSeconds -gt 12) { $ui.StatusText.Text = 'Pronto.' }
+    try { Test-ScheduleDue } catch {}
+    if (($script:statusTick % 16) -eq 0) { try { [void](Process-Inbox) } catch {} }
+}
 $timer = New-Object System.Windows.Threading.DispatcherTimer
 $timer.Interval = [TimeSpan]::FromMilliseconds(120)
 $timer.Add_Tick({
+    if ((++$script:statusTick % 4) -eq 0) { try { Update-StatusBar } catch {} }
     try {
         if ($ui.Player.Source -and $ui.Player.NaturalDuration.HasTimeSpan) {
             $tot = $ui.Player.NaturalDuration.TimeSpan.TotalSeconds
@@ -4195,7 +4709,7 @@ $timer.Add_Tick({
             $ui.TutTime.Text = (Format-Time $ui.TutSlider.Value) + ' / ' + (Format-Time $tot)
         }
     } catch {}
-    try { if ($script:showEvent -and $script:showEvent.WaitOne(0)) { Show-Main } } catch {}
+    try { if ($script:showEvent -and $script:showEvent.WaitOne(0)) { Show-Main; try { [void](Process-Inbox) } catch {} } } catch {}
     $msg = $null
     while ($sync.Queue.TryDequeue([ref]$msg)) {
         try { Handle-Msg $msg } catch { Write-LogFile "Erro ao tratar mensagem '$($msg.T)': $($_.Exception.Message) (linha $($_.InvocationInfo.ScriptLineNumber))" }
@@ -4211,6 +4725,11 @@ $timer.Add_Tick({
                 $msg = $null
                 while ($sync.Queue.TryDequeue([ref]$msg)) { try { Handle-Msg $msg } catch {} }
                 if ($script:sending) { Handle-XDone @{ T = 'xdone'; Ok = $false; Msg = 'Erro inesperado no envio. Veja os detalhes técnicos.' } }
+            }
+            if ($j.Kind -eq 'conv' -and $script:convBusy) {
+                $msg = $null
+                while ($sync.Queue.TryDequeue([ref]$msg)) { try { Handle-Msg $msg } catch {} }
+                if ($script:convBusy) { Handle-ConvDone @{ T = 'convdone'; Res = @(); Cancel = $false } ; $ui.ConvStatus.Text = '⚠  Erro inesperado na conversão. Veja os detalhes técnicos.' }
             }
             if ($j.Kind -eq 'pdfop' -and $script:pdfBusy) {
                 $msg = $null
@@ -4308,7 +4827,7 @@ $ui.OptM4a.Add_Checked({ Update-FormatUi })
 
 function Show-Panel([string]$name) {
     if ($name -ne 'PanelTutorials' -and $script:playing) { $ui.Player.Pause(); $script:playing = $false; Set-Btn $ui.TutPlayBtn 0xE768 'Continuar' }
-    foreach ($pn in @('PanelDownload', 'PanelSend', 'PanelPdf', 'PanelChannels', 'PanelHistory', 'PanelMovies', 'PanelWatch', 'PanelTutorials', 'PanelSettings', 'PanelOwner')) {
+    foreach ($pn in @('PanelDownload', 'PanelSend', 'PanelPdf', 'PanelConv', 'PanelChannels', 'PanelHistory', 'PanelMovies', 'PanelWatch', 'PanelTutorials', 'PanelSettings', 'PanelOwner')) {
         $ui[$pn].Visibility = if ($pn -eq $name) { 'Visible' } else { 'Collapsed' }
     }
 }
@@ -4320,6 +4839,7 @@ $ui.NavHistory.Add_Checked({ Show-Panel 'PanelHistory' })
 $ui.NavChannels.Add_Checked({ Show-Panel 'PanelChannels' })
 $ui.NavSend.Add_Checked({ Show-Panel 'PanelSend' })
 $ui.NavPdf.Add_Checked({ Show-Panel 'PanelPdf' })
+$ui.NavConv.Add_Checked({ Show-Panel 'PanelConv' })
 $ui.NavOwner.Add_Checked({ Show-Panel 'PanelOwner'; if (-not $script:ownLoaded) { Start-OwnerStats } })
 $ui.NavTutorials.Add_Checked({ Show-Panel 'PanelTutorials' })
 
@@ -4467,9 +4987,8 @@ $ui.DownloadBtn.Add_Click({
 
 # Fila: botões
 $ui.QueueList.ItemsSource = $script:queue
-$ui.QRemoveBtn.Add_Click({
-    $it = $ui.QueueList.SelectedItem
-    if (-not $it) { [void](Show-Msg 'Clique primeiro em um item da fila.'); return }
+function Remove-QItem($it) {
+    if (-not $it) { return }
     if ($it.State -eq 'running') {
         if ((Show-Msg 'Esse item está sendo baixado agora. Cancelar o download?' 'Question' 'YesNo') -eq 'Yes') {
             foreach ($r in @($script:running.Values)) { if ([object]::ReferenceEquals($r.Item, $it)) { Cancel-Job $r } }
@@ -4478,6 +4997,17 @@ $ui.QRemoveBtn.Add_Click({
     }
     [void]$script:queue.Remove($it)
     if ($script:queue.Count -eq 0) { $ui.QueueCard.Visibility = 'Collapsed' }
+}
+$ui.QRemoveBtn.Add_Click({
+    $it = $ui.QueueList.SelectedItem
+    if (-not $it) { [void](Show-Msg 'Clique primeiro em um item da fila.'); return }
+    Remove-QItem $it
+})
+# O "X" de cada cartão da fila
+$ui.QueueList.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, [System.Windows.RoutedEventHandler]{
+    param($s, $e)
+    $b = $e.OriginalSource
+    if ($b -is [System.Windows.Controls.Button] -and $b.DataContext -is [HarryItem]) { $e.Handled = $true; Remove-QItem $b.DataContext }
 })
 $ui.QClearBtn.Add_Click({
     foreach ($it in @($script:queue | Where-Object { $_.State -in @('done', 'error', 'canceled') })) { [void]$script:queue.Remove($it) }
@@ -4734,6 +5264,7 @@ $ui.UninstallBtn.Add_Click({
     }
     Remove-Item -LiteralPath $AppDir -Recurse -Force -ErrorAction SilentlyContinue
     try { Set-Autostart $false } catch {}
+    try { Set-ContextMenu $false } catch {}
     [void](Show-Msg 'Harry Downloads foi desinstalado.')
     Quit-App
 })
@@ -5414,7 +5945,7 @@ function Save-Queue {
     try {
         $itens = @($script:queue | Where-Object { $_.State -in @('pending', 'running') } | ForEach-Object {
             [ordered]@{ Url = $_.Url; Mode = $_.Mode; Quality = $_.Quality; Bitrate = $_.Bitrate; Playlist = $_.Playlist; Subs = $_.Subs
-                        Items = $_.Items; ClipStart = $_.ClipStart; ClipEnd = $_.ClipEnd; Title = $_.Title; Archive = $_.Archive; Folder = $_.Folder }
+                        Items = $_.Items; ClipStart = $_.ClipStart; ClipEnd = $_.ClipEnd; Title = $_.Title; Archive = $_.Archive; Folder = $_.Folder; Thumb = $_.Thumb }
         })
         if ($itens.Count -eq 0) { Remove-Item -LiteralPath $QueuePath -Force -ErrorAction SilentlyContinue; return }
         New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
@@ -5430,6 +5961,7 @@ function Restore-Queue {
             $it = New-QItem "$($x.Url)" "$($x.Mode)" "$($x.Quality)" "$($x.Bitrate)" ([bool]$x.Playlist) ([bool]$x.Subs) $(if ($x.Items) { "$($x.Items)" } else { $null }) $(if ($x.ClipStart) { "$($x.ClipStart)" } else { $null }) $(if ($x.ClipEnd) { "$($x.ClipEnd)" } else { $null }) "$($x.Title)"
             if ($x.Archive) { $it.Archive = "$($x.Archive)" }
             if ($x.Folder) { $it.Folder = "$($x.Folder)" }
+            if ($x.Thumb) { $it.Thumb = "$($x.Thumb)" }
             $it.Status = 'Retomado: aguardando'
             $script:queue.Add($it)
             $n++
@@ -5682,10 +6214,10 @@ $ui.PdfPages.ItemsSource = $script:pdfPages
 $PdfImgExt = @('.jpg', '.jpeg', '.png', '.bmp', '.gif', '.tif', '.tiff', '.jfif')
 
 function Show-PdfMode {
-    $map = @{ PdfModeMerge = 'PdfMerge'; PdfModeSplit = 'PdfSplit'; PdfModeEdit = 'PdfEdit'; PdfModeImg = 'PdfImg'; PdfModeLock = 'PdfLock' }
+    $map = @{ PdfModeMerge = 'PdfMerge'; PdfModeSplit = 'PdfSplit'; PdfModeEdit = 'PdfEdit'; PdfModeImg = 'PdfImg'; PdfModeLock = 'PdfLock'; PdfModeStamp = 'PdfStamp'; PdfModeToImg = 'PdfToImg' }
     foreach ($k in $map.Keys) { $ui[$map[$k]].Visibility = if ($ui[$k].IsChecked) { 'Visible' } else { 'Collapsed' } }
 }
-foreach ($k in @('PdfModeMerge', 'PdfModeSplit', 'PdfModeEdit', 'PdfModeImg', 'PdfModeLock')) { $ui[$k].Add_Checked({ Show-PdfMode }) }
+foreach ($k in @('PdfModeMerge', 'PdfModeSplit', 'PdfModeEdit', 'PdfModeImg', 'PdfModeLock', 'PdfModeStamp', 'PdfModeToImg')) { $ui[$k].Add_Checked({ Show-PdfMode }) }
 
 function Get-FreePath([string]$dir, [string]$name, [string]$ext) {
     $name = Clean $name
@@ -5747,11 +6279,13 @@ function Handle-PdfDone($m) {
         'pages'  { "✔  Pronto! PDF editado salvo em: $($m.Out)" }
         'images' { "✔  Pronto! PDF criado em: $($m.Out)" }
         'imageseach' { "✔  Pronto! $n PDF(s) criados ao lado das imagens, na pasta: $($m.Out)" }
+        'toimages' { "✔  Pronto! $n imagem(ns) criadas na pasta: $($m.Out)" }
+        'stamp'  { "✔  Pronto! PDF salvo em: $($m.Out)" }
         'lock'   { "✔  Pronto! Cópia com senha salva em: $($m.Out)" }
         'unlock' { "✔  Pronto! Cópia sem senha salva em: $($m.Out)" }
         default  { '✔  Pronto!' }
     }
-    if ($m.Op -in @('split', 'imageseach')) { Set-Btn $ui.PdfOpenBtn 0xE838 'Abrir a pasta'; $ui.PdfFolderBtn.Visibility = 'Collapsed' }
+    if ($m.Op -in @('split', 'imageseach', 'toimages')) { Set-Btn $ui.PdfOpenBtn 0xE838 'Abrir a pasta'; $ui.PdfFolderBtn.Visibility = 'Collapsed' }
     else { Set-Btn $ui.PdfOpenBtn 0xE8E5 'Abrir PDF'; $ui.PdfFolderBtn.Visibility = 'Visible' }
     $ui.PdfDoneBtns.Visibility = 'Visible'
     $script:pdfLastOut = $m.Out
@@ -5927,8 +6461,173 @@ $ui.PdfDrop.Add_Drop({
     if ($ui.PdfModeSplit.IsChecked) { Set-SplitFile $pdfs[0] }
     elseif ($ui.PdfModeEdit.IsChecked) { Load-PdfEdit $pdfs[0] }
     elseif ($ui.PdfModeLock.IsChecked) { $script:pdfLockSrc = $pdfs[0]; $ui.PdfLockFile.Text = $pdfs[0] }
+    elseif ($ui.PdfModeStamp.IsChecked) { Set-StampFile $pdfs[0] }
+    elseif ($ui.PdfModeToImg.IsChecked) { Set-ToImgFile $pdfs[0] }
     else { $ui.PdfModeMerge.IsChecked = $true; [void](Add-PdfListFiles $script:pdfMerge $pdfs @('.pdf')) }
 })
+
+# Numerar e marca d'água / PDF em imagens
+$script:pdfStampSrc = $null
+$script:pdfToImgSrc = $null
+function Set-StampFile([string]$f) { $script:pdfStampSrc = $f; $ui.PdfStampFile.Text = $f }
+function Set-ToImgFile([string]$f) { $script:pdfToImgSrc = $f; $ui.PdfToImgFile.Text = $f }
+$ui.PdfStampPickBtn.Add_Click({ $f = @(Pick-Pdf 'Escolha o PDF'); if ($f.Count) { Set-StampFile $f[0] } })
+$ui.PdfToImgPickBtn.Add_Click({ $f = @(Pick-Pdf 'Escolha o PDF'); if ($f.Count) { Set-ToImgFile $f[0] } })
+$ui.PdfMarkOpts.IsEnabled = $false
+$ui.PdfNumChk.Add_Checked({ $ui.PdfNumOpts.IsEnabled = $true }); $ui.PdfNumChk.Add_Unchecked({ $ui.PdfNumOpts.IsEnabled = $false })
+$ui.PdfMarkChk.Add_Checked({ $ui.PdfMarkOpts.IsEnabled = $true }); $ui.PdfMarkChk.Add_Unchecked({ $ui.PdfMarkOpts.IsEnabled = $false })
+function Get-StampOpt {
+    $num = [bool]$ui.PdfNumChk.IsChecked
+    $mark = [bool]$ui.PdfMarkChk.IsChecked
+    if (-not $num -and -not $mark) { throw 'Ligue "Numerar as páginas" ou "Colocar marca d''água".' }
+    $st = 0
+    if ($num -and (-not [int]::TryParse($ui.PdfNumStart.Text.Trim(), [ref]$st) -or $st -lt 1)) { throw 'Em "Numerar a partir da página", digite um número (1 numera todas).' }
+    if ($mark -and -not $ui.PdfMarkText.Text.Trim()) { throw 'Digite o texto da marca d''água.' }
+    return @{ Numbers = $num; Start = [Math]::Max(1, $st)
+              Format = @('num', 'de', 'barra')[[Math]::Max(0, $ui.PdfNumFmt.SelectedIndex)]
+              Pos = @('center', 'right', 'topright')[[Math]::Max(0, $ui.PdfNumPos.SelectedIndex)]
+              Mark = $(if ($mark) { $ui.PdfMarkText.Text.Trim() } else { $null }) }
+}
+$ui.PdfStampBtn.Add_Click({
+    $f = $script:pdfStampSrc
+    if (-not $f) { [void](Show-Msg 'Escolha primeiro o PDF.'); return }
+    try { $opt = Get-StampOpt } catch { [void](Show-Msg "$($_.Exception.Message)"); return }
+    $suf = if ($opt.Numbers -and $opt.Mark) { "numerado e com marca d'água" } elseif ($opt.Numbers) { 'numerado' } else { "com marca d'água" }
+    $out = Get-FreePath ([IO.Path]::GetDirectoryName($f)) "$([IO.Path]::GetFileNameWithoutExtension($f)) ($suf)" '.pdf'
+    Start-PdfOp 'stamp' @($f) $out $opt
+})
+$ui.PdfToImgBtn.Add_Click({
+    $f = $script:pdfToImgSrc
+    if (-not $f) { [void](Show-Msg 'Escolha primeiro o PDF.'); return }
+    $out = Get-FreePath ([IO.Path]::GetDirectoryName($f)) "$([IO.Path]::GetFileNameWithoutExtension($f)) - imagens" ''
+    $opt = @{ Fmt = $(if ($ui.PdfToImgPng.IsChecked) { 'png' } else { 'jpg' }); Dpi = @(150, 300, 96)[[Math]::Max(0, $ui.PdfToImgDpi.SelectedIndex)] }
+    Start-PdfOp 'toimages' @($f) $out $opt
+})
+
+
+# ---------- Converter arquivos ----------
+$JobConv = @'
+$i = 0
+$res = @()
+$n = @($Items).Count
+foreach ($x in $Items) {
+    $i++
+    if ($Ctl.Cancel) { break }
+    $nome = [IO.Path]::GetFileName($x.In)
+    Send @{ T = 'convprog'; I = $i; N = $n; Path = $x.In; Pct = 0; Name = $nome }
+    try {
+        Convert-Media $x.In $x.Out $Fmt $Br $Ctl { param($p) Send @{ T = 'convprog'; I = $i; N = $n; Path = $x.In; Pct = $p; Name = $nome } }
+        $res += @{ In = $x.In; Out = $x.Out; Ok = $true }
+    } catch {
+        $res += @{ In = $x.In; Ok = $false; Msg = "$($_.Exception.Message)" }
+        if ($Ctl.Cancel) { break }
+    }
+}
+Send @{ T = 'convdone'; Res = $res; Cancel = [bool]$Ctl.Cancel }
+'@
+$ConvExt = @('.mp4', '.mkv', '.mov', '.avi', '.webm', '.wmv', '.flv', '.m4v', '.mpg', '.mpeg', '.3gp', '.ts', '.mp3', '.m4a', '.wav', '.flac', '.ogg', '.opus', '.aac', '.wma', '.amr')
+$ConvAudioExt = @('.mp3', '.m4a', '.wav', '.flac', '.ogg', '.opus', '.aac', '.wma', '.amr')
+$script:convItems = New-Object System.Collections.ObjectModel.ObservableCollection[object]
+$ui.ConvList.ItemsSource = $script:convItems
+$script:convBusy = $false
+$script:convCtl = $null
+$script:convLast = $null
+
+function New-ConvRow([string]$f, [string]$estado) {
+    $ico = if ([IO.Path]::GetExtension($f).ToLower() -in $ConvAudioExt) { [string][char]0xEC4F } else { [string][char]0xE714 }
+    $sz = try { (Get-Item -LiteralPath $f).Length } catch { 0 }
+    return [pscustomobject]@{ Path = $f; Ico = $ico; Texto = "$([IO.Path]::GetFileName($f))   ($(Format-Size $sz))"; Estado = $estado }
+}
+function Set-ConvRowState([string]$f, [string]$estado) {
+    for ($i = 0; $i -lt $script:convItems.Count; $i++) {
+        $r = $script:convItems[$i]
+        if ($r.Path -eq $f -and $r.Estado -ne $estado) { $n = New-ConvRow $f $estado; $n.Texto = $r.Texto; $script:convItems[$i] = $n }
+    }
+}
+function Add-ConvFiles([string[]]$paths) {
+    $ign = 0
+    foreach ($f in $paths) {
+        if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { continue }
+        if ([IO.Path]::GetExtension($f).ToLower() -notin $ConvExt) { $ign++; continue }
+        if (@($script:convItems | Where-Object { $_.Path -eq $f }).Count) { continue }
+        $script:convItems.Add((New-ConvRow $f ''))
+    }
+    if ($ign -gt 0) { $ui.ConvStatus.Text = "$ign arquivo(s) ignorado(s): não são vídeo nem música." }
+}
+function Get-ConvFmt {
+    if ($ui.ConvMp3.IsChecked) { return 'mp3' }
+    if ($ui.ConvM4a.IsChecked) { return 'm4a' }
+    if ($ui.ConvWav.IsChecked) { return 'wav' }
+    return 'mp4'
+}
+function Update-ConvFmtUi {
+    $f = Get-ConvFmt
+    $ui.ConvBrRow.Visibility = if ($f -in @('mp3', 'm4a')) { 'Visible' } else { 'Collapsed' }
+    $ui.ConvHint.Text = switch ($f) {
+        'mp3' { 'MP3 toca em qualquer aparelho. De um vídeo, só o som é aproveitado. O arquivo novo fica na mesma pasta do original.' }
+        'm4a' { 'M4A tem som um pouco melhor que o MP3 no mesmo tamanho, e toca no iPhone e no WhatsApp. O arquivo novo fica na mesma pasta do original.' }
+        'wav' { 'WAV não tem compressão: ótimo para editar áudio, mas o arquivo fica bem grande. O arquivo novo fica na mesma pasta do original.' }
+        default { 'MP4 funciona em qualquer celular, TV e computador. O arquivo novo fica na mesma pasta do original.' }
+    }
+}
+foreach ($k in @('ConvMp4', 'ConvMp3', 'ConvM4a', 'ConvWav')) { $ui[$k].Add_Checked({ Update-ConvFmtUi }) }
+function Set-ConvBusy([bool]$b) {
+    $script:convBusy = $b
+    $ui.ConvBtn.IsEnabled = -not $b
+    $ui.ConvCancelBtn.Visibility = if ($b) { 'Visible' } else { 'Collapsed' }
+    $ui.ConvProgress.Visibility = if ($b) { 'Visible' } else { 'Collapsed' }
+    if ($b) { $ui.ConvOpenBtn.Visibility = 'Collapsed'; $ui.ConvProgress.Value = 0 }
+}
+function Start-Conversion {
+    if ($script:convBusy) { return }
+    if ($script:convItems.Count -eq 0) { [void](Show-Msg 'Adicione pelo menos um vídeo ou música.'); return }
+    if (-not (Test-Path -LiteralPath (Join-Path $Tools 'ffmpeg.exe'))) { [void](Show-Msg 'O FFmpeg ainda está sendo baixado. Espere aparecer "Tudo pronto" no canto de baixo do menu e tente de novo.'); return }
+    $fmt = Get-ConvFmt
+    $br = @(320, 192, 128)[[Math]::Max(0, $ui.ConvBr.SelectedIndex)]
+    $items = @()
+    foreach ($r in @($script:convItems)) {
+        $dir = [IO.Path]::GetDirectoryName($r.Path)
+        $base = [IO.Path]::GetFileNameWithoutExtension($r.Path)
+        if ([IO.Path]::GetExtension($r.Path).ToLower() -eq ".$fmt") { $base += ' (convertido)' }
+        $items += @{ In = $r.Path; Out = (Get-FreePath $dir $base ".$fmt") }
+        Set-ConvRowState $r.Path 'na fila'
+    }
+    $script:convCtl = [hashtable]::Synchronized(@{ Cancel = $false; Proc = $null })
+    Set-ConvBusy $true
+    $ui.ConvStatus.Text = 'Começando...'
+    Start-Bg $JobConv @{ Items = $items; Fmt = $fmt; Br = $br; Ctl = $script:convCtl } 'conv'
+}
+function Handle-ConvProg($m) {
+    $ui.ConvProgress.Value = (([double]$m.I - 1) * 100 + [double]$m.Pct) / [Math]::Max(1, [double]$m.N)
+    $ui.ConvStatus.Text = "Convertendo $($m.I) de $($m.N): $($m.Name) ($($m.Pct)%)"
+    Set-ConvRowState $m.Path "$($m.Pct)%"
+}
+function Handle-ConvDone($m) {
+    Set-ConvBusy $false
+    $ok = @($m.Res | Where-Object { $_.Ok })
+    $bad = @($m.Res | Where-Object { -not $_.Ok })
+    foreach ($r in $ok) { Set-ConvRowState $r.In '✔ pronto' }
+    foreach ($r in $bad) { Set-ConvRowState $r.In $(if ($m.Cancel) { 'cancelado' } else { '⚠ erro' }) }
+    $txt = if ($m.Cancel) { "Conversão cancelada. $($ok.Count) arquivo(s) ficaram prontos." } elseif ($bad.Count -eq 0) { "✔  Pronto! $($ok.Count) arquivo(s) convertido(s), na mesma pasta dos originais." } else { "$($ok.Count) arquivo(s) convertido(s), $($bad.Count) com erro." }
+    if (-not $m.Cancel) { foreach ($r in $bad) { $txt += "`n⚠  $([IO.Path]::GetFileName($r.In)): $($r.Msg)" } }
+    $ui.ConvStatus.Text = $txt
+    if ($ok.Count -gt 0) { $script:convLast = $ok[-1].Out; $ui.ConvOpenBtn.Visibility = 'Visible' }
+    if ($ok.Count -gt 0 -and -not $win.IsActive) { Show-Toast 'Conversão concluída' "$($ok.Count) arquivo(s) convertido(s)." }
+}
+$ui.ConvAddBtn.Add_Click({
+    $dlg = New-Object Microsoft.Win32.OpenFileDialog
+    $dlg.Title = 'Escolha os vídeos ou músicas'
+    $dlg.Multiselect = $true
+    $dlg.Filter = 'Vídeos e músicas|' + (($ConvExt | ForEach-Object { "*$_" }) -join ';') + '|Todos os arquivos|*.*'
+    if ($dlg.ShowDialog($win)) { Add-ConvFiles $dlg.FileNames }
+})
+$ui.ConvRemoveBtn.Add_Click({ $x = $ui.ConvList.SelectedItem; if ($x -and -not $script:convBusy) { [void]$script:convItems.Remove($x) } })
+$ui.ConvClearBtn.Add_Click({ if (-not $script:convBusy) { $script:convItems.Clear(); $ui.ConvStatus.Text = ''; $ui.ConvOpenBtn.Visibility = 'Collapsed' } })
+$ui.ConvBtn.Add_Click({ Start-Conversion })
+$ui.ConvCancelBtn.Add_Click({ if ($script:convCtl) { $script:convCtl.Cancel = $true; try { $script:convCtl.Proc.Kill() } catch {} }; $ui.ConvStatus.Text = 'Cancelando...' })
+$ui.ConvOpenBtn.Add_Click({ if ($script:convLast) { try { Start-Process -FilePath 'explorer.exe' -ArgumentList "/select,`"$($script:convLast)`"" } catch {} } })
+$ui.ConvDrop.Add_DragOver({ param($s, $e) if ($e.Data.GetDataPresent([Windows.DataFormats]::FileDrop)) { $e.Effects = 'Copy' } else { $e.Effects = 'None' }; $e.Handled = $true })
+$ui.ConvDrop.Add_Drop({ param($s, $e) $f = [string[]]$e.Data.GetData([Windows.DataFormats]::FileDrop); if ($f -and -not $script:convBusy) { Add-ConvFiles $f } })
 
 # ---------- Backup ----------
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
@@ -6054,6 +6753,217 @@ $toolsTimer.Add_Tick({
 })
 $toolsTimer.Start()
 
+# ---------- Busca rápida e menu do botão direito ----------
+# Agendar a fila de downloads
+$script:schedAt = $null
+function Get-SchedTime([string]$t) {
+    if ($t -notmatch '^\s*(\d{1,2})(?:\s*[:hH.]\s*(\d{2}))?\s*h?\s*$') { return $null }
+    $h = [int]$matches[1]; $mi = if ($matches[2]) { [int]$matches[2] } else { 0 }
+    if ($h -gt 23 -or $mi -gt 59) { return $null }
+    $at = (Get-Date).Date.AddHours($h).AddMinutes($mi)
+    if ($at -le (Get-Date)) { $at = $at.AddDays(1) }
+    return $at
+}
+function Set-KeepAwake([bool]$on) {
+    # Enquanto houver fila agendada, o computador não entra em repouso sozinho
+    try { [void][HarryNative.Win]::SetThreadExecutionState($(if ($on) { [uint32]2147483649 } else { [uint32]2147483648 })) } catch {}
+}
+function Update-SchedLabels {
+    $hora = if ($script:schedAt) { $script:schedAt.ToString('HH:mm') } else { '' }
+    foreach ($q in $script:queue) { if ($q.State -eq 'pending') { $q.Status = if ($script:schedAt) { "Agendado para $hora" } else { 'Aguardando' } } }
+    if ((Is-Downloading) -or $script:schedAt) { Set-Btn $ui.DownloadBtn 0xE710 'Adicionar à fila' } else { Set-Btn $ui.DownloadBtn 0xE896 'Baixar agora' }
+}
+function Set-Schedule([bool]$on) {
+    if ($on) {
+        $at = Get-SchedTime $ui.SchedTime.Text
+        if (-not $at) { $ui.SchedInfo.Text = '⚠  Digite o horário assim: 02:00'; $script:schedAt = $null; $ui.SchedChk.IsChecked = $false; return }
+        $ui.SchedTime.Text = $at.ToString('HH:mm')
+        $script:schedAt = $at
+        $script:Cfg.SchedAt = $at.ToString('o')
+        $dia = if ($at.Date -eq (Get-Date).Date) { 'hoje' } else { 'amanhã' }
+        $ui.SchedInfo.Text = "A fila começa $dia às $($at.ToString('HH:mm')). Deixe o computador ligado e o programa aberto (pode ficar perto do relógio)."
+        Set-KeepAwake $true
+    } else {
+        $script:schedAt = $null
+        $script:Cfg.SchedAt = ''
+        if ($ui.SchedInfo.Text -notlike '⚠*') { $ui.SchedInfo.Text = '' }
+        Set-KeepAwake $false
+    }
+    Save-Config
+    Update-SchedLabels
+    if (-not $on) { Pump-Queue }
+}
+$ui.SchedChk.Add_Checked({ Set-Schedule $true })
+$ui.SchedChk.Add_Unchecked({ Set-Schedule $false })
+$ui.SchedTime.Add_LostFocus({ if ($ui.SchedChk.IsChecked) { Set-Schedule $true } })
+function Test-ScheduleDue {
+    if ($script:schedAt -and (Get-Date) -ge $script:schedAt) {
+        $n = @($script:queue | Where-Object { $_.State -eq 'pending' }).Count
+        $ui.SchedChk.IsChecked = $false
+        if ($n -gt 0) { Show-Toast 'Downloads agendados' "Começou a fila: $n download(s)." }
+    }
+}
+if ($script:Cfg.SchedAt) {
+    try {
+        $at = [datetime]::Parse($script:Cfg.SchedAt, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
+        if ($at -gt (Get-Date)) { $ui.SchedTime.Text = $at.ToString('HH:mm'); $ui.SchedChk.IsChecked = $true } else { $script:Cfg.SchedAt = '' }
+    } catch { $script:Cfg.SchedAt = '' }
+}
+
+# Menu do botão direito do mouse no Windows (só para este usuário, sem precisar de administrador)
+$CtxGroups = [ordered]@{
+    pdf   = @{ Ext = @('.pdf'); Itens = @(@('01', 'pdf-juntar', 'Juntar PDFs'), @('02', 'pdf-editar', 'Editar páginas (girar, apagar, reordenar)'), @('03', 'pdf-separar', 'Separar páginas'), @('04', 'pdf-numerar', "Numerar páginas e marca d'água"), @('05', 'pdf-imagens', 'Transformar em imagens'), @('06', 'pdf-senha', 'Colocar ou tirar senha')) }
+    img   = @{ Ext = @('.jpg', '.jpeg', '.png', '.bmp', '.gif', '.tif', '.tiff', '.jfif'); Itens = @(@('01', 'img-pdf', 'Converter em PDF'), @('02', 'pdf-juntar', 'Juntar com PDFs')) }
+    media = @{ Ext = $ConvExt; Itens = @(@('01', 'converter', 'Converter vídeo ou áudio')) }
+}
+function Set-ContextMenu([bool]$on) {
+    $hk = [Microsoft.Win32.Registry]::CurrentUser
+    $exe = Join-Path $AppDir 'Harry Downloads.exe'
+    $ps1 = Join-Path $AppDir 'HarryDownloads.ps1'
+    if (-not (Test-Path -LiteralPath $ps1)) { $ps1 = $PSCommandPath }
+    $cmd = if (Test-Path -LiteralPath $exe) { "`"$exe`"" } else { "`"$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe`" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File `"$ps1`"" }
+    $ico = if (Test-Path -LiteralPath $exe) { "`"$exe`",0" } elseif (Test-Path -LiteralPath $IconPath) { $IconPath } else { '' }
+    foreach ($g in $CtxGroups.Keys) {
+        $menu = "Software\Classes\HarryDownloads.Menu.$g"
+        try { $hk.DeleteSubKeyTree($menu, $false) } catch {}
+        foreach ($ext in $CtxGroups[$g].Ext) { try { $hk.DeleteSubKeyTree("Software\Classes\SystemFileAssociations\$ext\shell\HarryDownloads", $false) } catch {} }
+        if (-not $on) { continue }
+        foreach ($it in $CtxGroups[$g].Itens) {
+            $k = $hk.CreateSubKey("$menu\shell\$($it[0])_$($it[1])")
+            $k.SetValue('MUIVerb', $it[2]); if ($ico) { $k.SetValue('Icon', $ico) }; $k.Close()
+            $k = $hk.CreateSubKey("$menu\shell\$($it[0])_$($it[1])\command")
+            $k.SetValue('', "$cmd -Acao $($it[1]) -Arquivo `"%1`""); $k.Close()
+        }
+        foreach ($ext in $CtxGroups[$g].Ext) {
+            $k = $hk.CreateSubKey("Software\Classes\SystemFileAssociations\$ext\shell\HarryDownloads")
+            $k.SetValue('MUIVerb', 'Harry Downloads'); if ($ico) { $k.SetValue('Icon', $ico) }
+            $k.SetValue('ExtendedSubCommandsKey', "HarryDownloads.Menu.$g"); $k.Close()
+        }
+    }
+}
+$ui.CtxMenuChk.IsChecked = [bool]$script:Cfg.CtxMenu
+$ui.CtxMenuChk.Add_Click({
+    $on = [bool]$ui.CtxMenuChk.IsChecked
+    try { Set-ContextMenu $on; $script:Cfg.CtxMenu = $on; Save-Config }
+    catch { $ui.CtxMenuChk.IsChecked = -not $on; [void](Show-Msg "Não consegui mudar isso: $($_.Exception.Message)" 'Warning') }
+})
+if ($script:Cfg.CtxMenu -and -not $SelfTest) { try { Set-ContextMenu $true } catch { Write-LogFile "Menu do botão direito: $($_.Exception.Message)" } }
+
+# Pedidos vindos do botão direito do mouse (cada arquivo chega num arquivinho em "entrada")
+function Open-WithAction([string]$a, [string[]]$files) {
+    $files = @($files | Where-Object { $_ -and (Test-Path -LiteralPath $_) })
+    if ($files.Count -eq 0) { return }
+    switch ($a) {
+        'pdf-juntar'  { $ui.NavPdf.IsChecked = $true; $ui.PdfModeMerge.IsChecked = $true; [void](Add-PdfListFiles $script:pdfMerge $files (@('.pdf') + $PdfImgExt)) }
+        'pdf-separar' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeSplit.IsChecked = $true; Set-SplitFile $files[0] }
+        'pdf-editar'  { $ui.NavPdf.IsChecked = $true; $ui.PdfModeEdit.IsChecked = $true; Load-PdfEdit $files[0] }
+        'pdf-numerar' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeStamp.IsChecked = $true; Set-StampFile $files[0] }
+        'pdf-imagens' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeToImg.IsChecked = $true; Set-ToImgFile $files[0] }
+        'pdf-senha'   { $ui.NavPdf.IsChecked = $true; $ui.PdfModeLock.IsChecked = $true; $script:pdfLockSrc = $files[0]; $ui.PdfLockFile.Text = $files[0] }
+        'img-pdf'     { $ui.NavPdf.IsChecked = $true; $ui.PdfModeImg.IsChecked = $true; [void](Add-PdfListFiles $script:pdfImgs $files $PdfImgExt) }
+        'converter'   { $ui.NavConv.IsChecked = $true; Add-ConvFiles $files }
+    }
+}
+function Process-Inbox {
+    if (-not (Test-Path -LiteralPath $InboxDir)) { return $false }
+    $arqs = @(Get-ChildItem -LiteralPath $InboxDir -Filter '*.txt' -ErrorAction SilentlyContinue | Sort-Object Name)
+    if ($arqs.Count -eq 0) { return $false }
+    $acts = [ordered]@{}
+    foreach ($a in $arqs) {
+        try {
+            $l = [IO.File]::ReadAllLines($a.FullName, [Text.Encoding]::UTF8)
+            Remove-Item -LiteralPath $a.FullName -Force -ErrorAction SilentlyContinue
+            if ($l.Count -ge 2) { if (-not $acts.Contains($l[0])) { $acts[$l[0]] = New-Object System.Collections.Generic.List[string] }; $acts[$l[0]].Add($l[1]) }
+        } catch {}
+    }
+    foreach ($k in $acts.Keys) { try { Open-WithAction $k $acts[$k].ToArray() } catch { Write-LogFile "Botão direito ($k): $($_.Exception.Message)" } }
+    if (-not $SelfTest) { Show-Main }
+    return $true
+}
+
+# Busca rápida (Ctrl+K)
+function New-PItem([int]$g, [string]$nome, [string]$onde, [string]$k, [scriptblock]$a) { [pscustomobject]@{ Ico = [string][char]$g; Nome = $nome; Onde = $onde; K = $k; A = $a } }
+$PaletteItems = @(
+    New-PItem 0xE896 'Baixar vídeo ou música' 'Baixar' 'youtube instagram tiktok link download' { $ui.NavDownload.IsChecked = $true; [void]$ui.UrlBox.Focus() }
+    New-PItem 0xE77F 'Colar o link copiado' 'Baixar' 'colar link' { $ui.NavDownload.IsChecked = $true; Do-Paste }
+    New-PItem 0xE81C 'Agendar downloads' 'Baixar' 'agendar horario madrugada fila' { $ui.NavDownload.IsChecked = $true; [void]$ui.SchedTime.Focus() }
+    New-PItem 0xE8B2 'Filmes e séries livres' 'Filmes' 'filme serie dominio publico torrent legenda' { $ui.NavMovies.IsChecked = $true }
+    New-PItem 0xE93E 'Canais seguidos' 'Canais' 'canal playlist seguir youtube' { $ui.NavChannels.IsChecked = $true }
+    New-PItem 0xE898 'Enviar arquivos grandes por link' 'Enviar' 'enviar compartilhar link wetransfer' { $ui.NavSend.IsChecked = $true }
+    New-PItem 0xEA86 'Juntar PDFs' 'PDF' 'juntar unir mesclar pdf' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeMerge.IsChecked = $true }
+    New-PItem 0xE8C6 'Separar páginas do PDF' 'PDF' 'separar dividir extrair paginas pdf' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeSplit.IsChecked = $true }
+    New-PItem 0xE7C3 'Editar páginas do PDF (girar, apagar, reordenar)' 'PDF' 'editar girar rotacionar apagar excluir ordem pdf' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeEdit.IsChecked = $true }
+    New-PItem 0xE8FD 'Numerar páginas do PDF' 'PDF' 'numero numerar paginas pdf' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeStamp.IsChecked = $true; $ui.PdfNumChk.IsChecked = $true }
+    New-PItem 0xE8FD "Marca d'água no PDF" 'PDF' 'marca dagua confidencial pdf carimbo' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeStamp.IsChecked = $true; $ui.PdfMarkChk.IsChecked = $true }
+    New-PItem 0xE91B 'PDF em imagens (JPG ou PNG)' 'PDF' 'pdf jpg png imagem foto converter' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeToImg.IsChecked = $true }
+    New-PItem 0xEB9F 'JPG e PNG em PDF' 'PDF' 'jpg png imagem foto pdf converter' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeImg.IsChecked = $true }
+    New-PItem 0xE72E 'Colocar ou tirar senha do PDF' 'PDF' 'senha proteger desbloquear pdf' { $ui.NavPdf.IsChecked = $true; $ui.PdfModeLock.IsChecked = $true }
+    New-PItem 0xE714 'Converter vídeo para MP4' 'Converter' 'converter video mp4 mkv avi mov' { $ui.NavConv.IsChecked = $true; $ui.ConvMp4.IsChecked = $true }
+    New-PItem 0xEC4F 'Extrair o áudio em MP3' 'Converter' 'converter mp3 audio musica som' { $ui.NavConv.IsChecked = $true; $ui.ConvMp3.IsChecked = $true }
+    New-PItem 0xE7F6 'Converter para M4A' 'Converter' 'converter m4a audio aac' { $ui.NavConv.IsChecked = $true; $ui.ConvM4a.IsChecked = $true }
+    New-PItem 0xE767 'Converter para WAV' 'Converter' 'converter wav audio' { $ui.NavConv.IsChecked = $true; $ui.ConvWav.IsChecked = $true }
+    New-PItem 0xE7F4 'Onde assistir' 'Onde assistir' 'netflix streaming filme serie anime' { $ui.NavWatch.IsChecked = $true }
+    New-PItem 0xE81C 'Histórico de downloads' 'Histórico' 'historico baixados tocar' { $ui.NavHistory.IsChecked = $true }
+    New-PItem 0xE768 'Tutoriais em vídeo' 'Tutoriais' 'tutorial ajuda como usar' { $ui.NavTutorials.IsChecked = $true }
+    New-PItem 0xE713 'Configurações' 'Configurações' 'configuracoes opcoes ajustes' { $ui.NavSettings.IsChecked = $true }
+    New-PItem 0xE790 'Tema escuro' 'Configurações' 'tema escuro dark noite' { $ui.ThemeBox.SelectedIndex = 2 }
+    New-PItem 0xE790 'Tema claro' 'Configurações' 'tema claro light dia' { $ui.ThemeBox.SelectedIndex = 1 }
+    New-PItem 0xE838 'Abrir a pasta de downloads' 'Pastas' 'pasta abrir arquivos baixados' { $ui.OpenFolderBtn.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent))) }
+    New-PItem 0xE72C 'Procurar atualizações' 'Configurações' 'atualizar versao nova' { $ui.NavSettings.IsChecked = $true; $ui.GhSaveBtn.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent))) }
+    New-PItem 0xE734 'Ver novidades' 'Configurações' 'novidades versao' { $ui.NewsBtn.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent))) }
+    New-PItem 0xE9D9 'Gerar relatório de erro' 'Ajuda' 'erro problema suporte relatorio' { $ui.NavSettings.IsChecked = $true; $ui.SetReportBtn.RaiseEvent((New-Object System.Windows.RoutedEventArgs ([System.Windows.Controls.Button]::ClickEvent))) }
+)
+function Get-Plain([string]$t) {
+    $d = $t.ToLowerInvariant().Normalize([Text.NormalizationForm]::FormD)
+    return (-join ($d.ToCharArray() | Where-Object { [Globalization.CharUnicodeInfo]::GetUnicodeCategory($_) -ne [Globalization.UnicodeCategory]::NonSpacingMark })) -replace "[''']", ''
+}
+foreach ($p in $PaletteItems) { $p | Add-Member -NotePropertyName Busca -NotePropertyValue (Get-Plain "$($p.Nome) $($p.Onde) $($p.K)") }
+function Update-Palette {
+    $q = Get-Plain $ui.PaletteBox.Text
+    $ws = @($q -split '\s+' | Where-Object { $_ })
+    $res = @($PaletteItems | Where-Object { $b = $_.Busca; -not @($ws | Where-Object { $b -notlike "*$_*" }).Count })
+    $ui.PaletteList.ItemsSource = $res
+    $ui.PaletteHint.Visibility = if ($ui.PaletteBox.Text) { 'Collapsed' } else { 'Visible' }
+    $ui.PaletteEmpty.Visibility = if ($res.Count) { 'Collapsed' } else { 'Visible' }
+    if ($res.Count) { $ui.PaletteList.SelectedIndex = 0 }
+}
+function Show-Palette {
+    $ui.Palette.Visibility = 'Visible'
+    $ui.PaletteBox.Text = ''
+    Update-Palette
+    [void]$win.Dispatcher.BeginInvoke([Action]{ [void]$ui.PaletteBox.Focus() }, [System.Windows.Threading.DispatcherPriority]::Input)
+}
+function Hide-Palette { $ui.Palette.Visibility = 'Collapsed' }
+function Invoke-PaletteItem($it) {
+    if (-not $it) { return }
+    Hide-Palette
+    try { & $it.A } catch { Write-LogFile "Busca rápida ($($it.Nome)): $($_.Exception.Message)" }
+}
+$ui.PaletteBtn.Add_Click({ Show-Palette })
+$ui.PaletteBox.Add_TextChanged({ Update-Palette })
+$ui.PaletteBox.Add_PreviewKeyDown({
+    param($s, $e)
+    $n = @($ui.PaletteList.ItemsSource).Count
+    switch ($e.Key) {
+        'Down'   { if ($n) { $ui.PaletteList.SelectedIndex = [Math]::Min($n - 1, $ui.PaletteList.SelectedIndex + 1); $ui.PaletteList.ScrollIntoView($ui.PaletteList.SelectedItem) }; $e.Handled = $true }
+        'Up'     { if ($n) { $ui.PaletteList.SelectedIndex = [Math]::Max(0, $ui.PaletteList.SelectedIndex - 1); $ui.PaletteList.ScrollIntoView($ui.PaletteList.SelectedItem) }; $e.Handled = $true }
+        'Return' { Invoke-PaletteItem $ui.PaletteList.SelectedItem; $e.Handled = $true }
+        'Escape' { Hide-Palette; $e.Handled = $true }
+    }
+})
+$ui.PaletteList.Add_PreviewMouseLeftButtonUp({
+    param($s, $e)
+    $d = $e.OriginalSource
+    try { while ($d -and -not ($d -is [System.Windows.Controls.ListBoxItem])) { $d = [System.Windows.Media.VisualTreeHelper]::GetParent($d) } } catch { $d = $null }
+    if ($d) { Invoke-PaletteItem $d.DataContext }
+})
+$ui.Palette.Add_MouseLeftButtonDown({ param($s, $e) if ([object]::ReferenceEquals($e.OriginalSource, $ui.Palette)) { Hide-Palette } })
+$win.Add_PreviewKeyDown({
+    param($s, $e)
+    if ($e.Key -eq 'K' -and ([System.Windows.Input.Keyboard]::Modifiers -band [System.Windows.Input.ModifierKeys]::Control)) { Show-Palette; $e.Handled = $true }
+    elseif ($e.Key -eq 'Escape' -and $ui.Palette.Visibility -eq 'Visible') { Hide-Palette; $e.Handled = $true }
+})
+
 # ---------- Início ----------
 $ui.UpdateText.Text = "Versão instalada: $AppVersion. O programa procura versões novas pela internet e se atualiza sozinho."
 $script:updateChecked = $false
@@ -6063,6 +6973,7 @@ $win.Add_ContentRendered({
     $script:updateChecked = $true
     try { Ensure-Tutorials } catch {}
     try { Load-Tutorials } catch {}
+    try { [void](Process-Inbox) } catch {}
     try { [void](Offer-Update) } catch {}
     try {
         if (-not $script:hadConfig -and -not $script:Cfg.Wizard -and -not $SelfTest -and -not $Tray) { Show-Wizard }
@@ -6117,7 +7028,7 @@ if ($SelfTest) {
     $selfTimer.Interval = [TimeSpan]::FromSeconds(4)
     $selfTimer.Add_Tick({
         $selfTimer.Stop()
-        Self-Step 'menu' { foreach ($n in @('NavPdf', 'NavChannels', 'NavMovies', 'NavWatch', 'NavHistory', 'NavTutorials', 'NavSettings', 'NavDownload')) { $ui[$n].IsChecked = $true } }
+        Self-Step 'menu' { foreach ($n in @('NavConv', 'NavPdf', 'NavChannels', 'NavMovies', 'NavWatch', 'NavHistory', 'NavTutorials', 'NavSettings', 'NavDownload')) { $ui[$n].IsChecked = $true } }
         Self-Step 'cores e temas' { foreach ($t in @('light', 'dark')) { $script:Cfg.Theme = $t; foreach ($k in $Accents.Keys) { $script:Cfg.Accent = $k; Apply-Theme } }; $script:Cfg.Theme = 'auto'; $script:Cfg.Accent = 'roxo'; Apply-Theme }
         Self-Step 'caixa de cor' { if ($ui.AccentBox.Items.Count -ne 6) { throw 'faltam cores' }; if (-not $ui.AccentBox.Items[1].Cor) { throw 'cor sem valor' }; $ui.AccentBox.SelectedIndex = 2; $ui.AccentBox.SelectedIndex = 0 }
         Self-Step 'downloads ao mesmo tempo' { $ui.ParallelBox.SelectedIndex = 2; $ui.ParallelBox.SelectedIndex = 1 }
@@ -6282,6 +7193,134 @@ if ($SelfTest) {
             Handle-PdfDone @{ T = 'pdfdone'; Ok = $true; Op = 'pages'; Out = (Join-Path $env:TEMP 'harry-pdf-teste\e.pdf'); Files = @() }
             foreach ($mo in @('PdfModeMerge', 'PdfModeSplit', 'PdfModeImg', 'PdfModeLock', 'PdfModeEdit')) { $ui[$mo].IsChecked = $true }
         }
+        Self-Step 'visual: rolagem, chaves e barra de status' {
+            if (-not $win.Resources.Contains([System.Windows.Controls.Primitives.ScrollBar])) { throw 'estilo da barra de rolagem não carregou' }
+            $old = @($ui.Progress.IsIndeterminate, $script:busy)
+            $ui.Progress.IsIndeterminate = $false; $script:busy = $false
+            Update-StatusBar
+            if ($ui.Progress.Visibility -ne 'Collapsed') { throw 'a barrinha não sumiu parada' }
+            $ui.StatusText.Text = 'aviso de teste'; $script:statusAt = (Get-Date).AddSeconds(-30)
+            Update-StatusBar
+            if ($ui.StatusText.Text -ne 'Pronto.') { throw 'o aviso não sumiu sozinho' }
+            $ui.Progress.IsIndeterminate = $old[0]; $script:busy = $old[1]
+            Update-StatusBar
+        }
+        Self-Step 'agendar a fila' {
+            $t = Get-SchedTime '7h30'; if (-not $t -or $t.ToString('HH:mm') -ne '07:30') { throw "7h30 virou $t" }
+            if (Get-SchedTime '25:00') { throw 'aceitou 25:00' }
+            if ((Get-SchedTime '7').ToString('HH:mm') -ne '07:00') { throw '7 não virou 07:00' }
+            $ui.NavDownload.IsChecked = $true
+            $ui.SchedTime.Text = '3:15'
+            $ui.SchedChk.IsChecked = $true
+            if (-not $script:schedAt -or $script:schedAt -le (Get-Date)) { throw 'não agendou' }
+            if ($ui.SchedTime.Text -ne '03:15') { throw "horário não ficou 03:15: $($ui.SchedTime.Text)" }
+            if ("$($ui.DownloadBtn.Content)" -ne 'Adicionar à fila') { throw "botão: $($ui.DownloadBtn.Content)" }
+            $script:schedAt = (Get-Date).AddSeconds(-1)
+            Test-ScheduleDue
+            if ($script:schedAt -or $ui.SchedChk.IsChecked) { throw 'não começou na hora' }
+            if ("$($ui.DownloadBtn.Content)" -ne 'Baixar agora') { throw "botão depois: $($ui.DownloadBtn.Content)" }
+        }
+        Self-Step 'conversor de vídeo e áudio' {
+            if (-not (Test-Path -LiteralPath (Join-Path $Tools 'ffmpeg.exe'))) { Ensure-Tools }
+            $d = Join-Path $env:TEMP 'harry-conv-teste'
+            if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force }
+            New-Item -ItemType Directory -Force -Path $d | Out-Null
+            $src = Join-Path $d 'vídeo de teste.mkv'
+            $p = Start-Process -FilePath (Join-Path $Tools 'ffmpeg.exe') -ArgumentList @('-y', '-f', 'lavfi', '-i', 'testsrc=duration=3:size=320x240:rate=15', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', '-shortest', '-c:v', 'libx264', '-c:a', 'aac', "`"$src`"") -WindowStyle Hidden -PassThru -Wait
+            if (-not (Test-Path -LiteralPath $src)) { throw 'não consegui criar o vídeo de teste' }
+            $pcts = New-Object System.Collections.Generic.List[int]
+            foreach ($fmt in @('mp4', 'mp3', 'm4a', 'wav')) {
+                $out = Join-Path $d "saida.$fmt"
+                Convert-Media $src $out $fmt 192 $null { param($x) $pcts.Add($x) }
+                if (-not (Test-Path -LiteralPath $out) -or (Get-Item -LiteralPath $out).Length -lt 1000) { throw "não converteu para $fmt" }
+            }
+            $sec = Get-MediaSeconds (Join-Path $d 'saida.mp3')
+            if ($sec -lt 2 -or $sec -gt 4) { throw "duração do MP3 estranha: $sec" }
+            $falhou = $false; try { Convert-Media (Join-Path $d 'saida.mp3') (Join-Path $d 'x.mp3') 'mp3' 192 @{ Cancel = $true; Proc = $null } $null } catch { $falhou = $true }
+            if (-not $falhou) { throw 'cancelar não funcionou' }
+            $script:selfLog.Add("INFO  conversor: $($pcts.Count) avisos de andamento")
+            $ui.NavConv.IsChecked = $true
+            $txt = Join-Path $d 'nota.txt'; [IO.File]::WriteAllText($txt, 'x')
+            Add-ConvFiles @($src, $txt, (Join-Path $d 'saida.mp3'))
+            if ($script:convItems.Count -ne 2) { throw "lista do conversor com $($script:convItems.Count) itens" }
+            $ui.ConvMp3.IsChecked = $true
+            if ($ui.ConvBrRow.Visibility -ne 'Visible') { throw 'qualidade do MP3 não apareceu' }
+            Set-ConvBusy $true
+            Handle-Msg @{ T = 'convprog'; I = 1; N = 2; Path = $src; Pct = 50; Name = 'vídeo de teste.mkv' }
+            if ([int]$ui.ConvProgress.Value -ne 25) { throw "andamento: $($ui.ConvProgress.Value)" }
+            Handle-Msg @{ T = 'convdone'; Res = @(@{ In = $src; Out = (Join-Path $d 'saida.mp3'); Ok = $true }); Cancel = $false }
+            if ($ui.ConvOpenBtn.Visibility -ne 'Visible') { throw 'botão de abrir não apareceu' }
+            $ui.ConvMp4.IsChecked = $true
+        }
+        Self-Step 'pdf: numerar, marca d''água e PDF em imagens' {
+            $d = Join-Path $env:TEMP 'harry-pdf-teste'
+            $b = Join-Path $d 'b.pdf'
+            $o = Join-Path $d 'numerado.pdf'
+            [void](Invoke-PdfOp 'stamp' @($b) $o @{ Numbers = $true; Start = 2; Format = 'de'; Pos = 'center'; Mark = 'CONFIDENCIAL ÇÃO' })
+            if ((Get-PdfPageCount $o) -ne 6) { throw 'número de páginas mudou' }
+            [void](Invoke-Qpdf @('--check', $o))
+            $t1 = Join-Path $d 'th-orig'; $t2 = Join-Path $d 'th-num'
+            [void](Save-PdfThumbs $b $t1 120 { param($i, $n, $png) })
+            [void](Save-PdfThumbs $o $t2 120 { param($i, $n, $png) })
+            foreach ($i in 1..2) {
+                $h1 = (Get-FileHash -LiteralPath (Join-Path $t1 ('p{0:D4}.png' -f $i))).Hash
+                $h2 = (Get-FileHash -LiteralPath (Join-Path $t2 ('p{0:D4}.png' -f $i))).Hash
+                if ($h1 -eq $h2) { throw "a página $i ficou igual (nada foi desenhado)" }
+            }
+            $o2 = Join-Path $d 'so-numero.pdf'
+            [void](Invoke-PdfOp 'stamp' @($b) $o2 @{ Numbers = $true; Start = 1; Format = 'num'; Pos = 'topright'; Mark = $null })
+            if ((Get-PdfPageCount $o2) -ne 6) { throw 'só número: páginas erradas' }
+            $im = @(Invoke-PdfOp 'toimages' @($b) (Join-Path $d 'imgs-jpg') @{ Fmt = 'jpg'; Dpi = 150 })
+            if ($im.Count -ne 6 -or -not ($im[0] -like '*.jpg')) { throw "PDF em JPG deu $($im.Count)" }
+            $rd = [IO.File]::OpenRead($im[0]); $fr = [System.Windows.Media.Imaging.BitmapFrame]::Create($rd, 'None', 'OnLoad'); $rd.Dispose()
+            if ($fr.PixelWidth -lt 1100 -or $fr.PixelWidth -gt 1350) { throw "150 DPI deu largura $($fr.PixelWidth)" }
+            $im2 = @(Invoke-PdfOp 'toimages' @($b) (Join-Path $d 'imgs-png') @{ Fmt = 'png'; Dpi = 96 })
+            if ($im2.Count -ne 6 -or -not ($im2[5] -like '*.png')) { throw 'PDF em PNG falhou' }
+            $ui.NavPdf.IsChecked = $true; $ui.PdfModeStamp.IsChecked = $true; Set-StampFile $b
+            $ui.PdfMarkChk.IsChecked = $true
+            $op = Get-StampOpt
+            if (-not $op.Numbers -or $op.Mark -ne 'CONFIDENCIAL') { throw 'opções da tela erradas' }
+            $ui.PdfMarkChk.IsChecked = $false
+        }
+        Self-Step 'menu do botão direito e pedidos' {
+            Set-ContextMenu $true
+            $k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Classes\SystemFileAssociations\.pdf\shell\HarryDownloads')
+            if (-not $k -or $k.GetValue('ExtendedSubCommandsKey') -ne 'HarryDownloads.Menu.pdf') { throw 'menu do PDF não foi criado' }
+            $k.Close()
+            $c = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Classes\HarryDownloads.Menu.media\shell\01_converter\command')
+            if (-not $c -or "$($c.GetValue(''))" -notmatch '-Acao converter -Arquivo "%1"') { throw "comando errado: $(if ($c) { $c.GetValue('') })" }
+            $c.Close()
+            $d = Join-Path $env:TEMP 'harry-pdf-teste'
+            $script:pdfMerge.Clear(); $script:convItems.Clear()
+            New-Item -ItemType Directory -Force -Path $InboxDir | Out-Null
+            $k2 = 0
+            foreach ($par in @(@('pdf-juntar', (Join-Path $d 'a.pdf')), @('pdf-juntar', (Join-Path $d 'b.pdf')), @('converter', (Join-Path $env:TEMP 'harry-conv-teste\saida.mp3')))) {
+                $k2++; [IO.File]::WriteAllLines((Join-Path $InboxDir "teste$k2.txt"), [string[]]$par, (New-Object Text.UTF8Encoding $false))
+            }
+            if (-not (Process-Inbox)) { throw 'não leu os pedidos' }
+            if ($script:pdfMerge.Count -ne 2) { throw "juntar recebeu $($script:pdfMerge.Count)" }
+            if ($script:convItems.Count -ne 1 -or -not $ui.NavConv.IsChecked) { throw 'converter não recebeu o arquivo' }
+            if (@(Get-ChildItem -LiteralPath $InboxDir -Filter *.txt).Count) { throw 'os pedidos não foram apagados' }
+            Set-ContextMenu $false
+            if ([Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Classes\SystemFileAssociations\.pdf\shell\HarryDownloads')) { throw 'o menu não saiu' }
+            $script:pdfMerge.Clear(); $script:convItems.Clear()
+        }
+        Self-Step 'busca rápida (Ctrl+K)' {
+            Show-Palette
+            if ($ui.Palette.Visibility -ne 'Visible') { throw 'não abriu' }
+            $ui.PaletteBox.Text = 'juntar pdf'
+            if (@($ui.PaletteList.ItemsSource)[0].Nome -ne 'Juntar PDFs') { throw "primeiro resultado: $(@($ui.PaletteList.ItemsSource)[0].Nome)" }
+            $ui.PaletteBox.Text = 'marca dagua'
+            if (@($ui.PaletteList.ItemsSource).Count -lt 1) { throw 'não achou marca d''água sem acento' }
+            $ui.PaletteBox.Text = 'mp3'
+            if (-not (@($ui.PaletteList.ItemsSource) | Where-Object { $_.Nome -eq 'Extrair o áudio em MP3' })) { throw 'não achou MP3' }
+            $ui.PaletteBox.Text = 'xyzxyz'
+            if ($ui.PaletteEmpty.Visibility -ne 'Visible') { throw 'não avisou que não achou' }
+            $ui.PaletteBox.Text = 'juntar'
+            Invoke-PaletteItem $ui.PaletteList.SelectedItem
+            if ($ui.Palette.Visibility -ne 'Collapsed' -or -not $ui.NavPdf.IsChecked -or -not $ui.PdfModeMerge.IsChecked) { throw 'não abriu Juntar PDFs' }
+            foreach ($it in $PaletteItems) { if (-not $it.A) { throw "item sem ação: $($it.Nome)" } }
+        }
         Self-Step 'canva' {
             $f = Join-Path $env:TEMP 'harry-canva-teste.mp3'
             [IO.File]::WriteAllBytes($f, [byte[]](1..20))
@@ -6355,12 +7394,19 @@ if ($SelfTest) {
         Self-Step 'fotos da tela' {
             $dir = Join-Path $env:TEMP 'harry-capturas'
             New-Item -ItemType Directory -Force -Path $dir | Out-Null
-            $paineis = @(@('NavDownload', '1-baixar'), @('NavMovies', '2-filmes'), @('NavChannels', '3-canais'), @('NavSend', '4-enviar'), @('NavPdf', '4b-pdf'), @('NavWatch', '5-onde-assistir'), @('NavHistory', '6-historico'), @('NavTutorials', '7-tutoriais'), @('NavSettings', '8-configuracoes'), @('NavOwner', '9-painel-do-dono'))
+            $paineis = @(@('NavDownload', '1-baixar'), @('NavMovies', '2-filmes'), @('NavChannels', '3-canais'), @('NavSend', '4-enviar'), @('NavPdf', '4b-pdf'), @('NavConv', '4c-converter'), @('NavWatch', '5-onde-assistir'), @('NavHistory', '6-historico'), @('NavTutorials', '7-tutoriais'), @('NavSettings', '8-configuracoes'), @('NavOwner', '9-painel-do-dono'))
             $ui.NavOwner.Visibility = 'Visible'
             Handle-OwnerStats @{ T = 'own'; Ok = $true; Lista = @(@{ Versao = 'v1.10.0'; Data = '2026-12-01T10:00:00Z'; Zip = 14; Exe = 6 }, @{ Versao = 'v1.9.0'; Data = '2026-12-01T09:00:00Z'; Zip = 22; Exe = 9 }, @{ Versao = 'v1.8.5'; Data = '2026-11-30T10:00:00Z'; Zip = 19; Exe = 4 }) }
             try { $ui.OwnList.SelectedIndex = 1 } catch {}
             try { $ui.TutList.SelectedIndex = 2 } catch {}
             try { $ui.HistList.SelectedIndex = 0 } catch {}
+            # Fila com dois cartões para a foto
+            $thumbFoto = Join-Path $env:TEMP 'harry-pdf-teste\thumbs\p0002.png'
+            $qa = New-QItem 'https://www.youtube.com/watch?v=foto1' 'video' '1080' '192' $false $false $null $null $null 'Vídeo de exemplo: como fazer pão caseiro'
+            $qa.State = 'done'; $qa.Status = 'Concluído'; $qa.Percent = 100; if (Test-Path -LiteralPath $thumbFoto) { $qa.Thumb = $thumbFoto }
+            $qb = New-QItem 'https://www.youtube.com/watch?v=foto2' 'mp3' '' '320' $false $false $null $null $null 'Podcast semanal: episódio 42'
+            $qb.Status = 'Agendado para 02:00'; $qb.Percent = 0
+            $script:queue.Add($qa); $script:queue.Add($qb); $ui.QueueCard.Visibility = 'Visible'
             foreach ($tema in @('light', 'dark')) {
                 $script:Cfg.Theme = $tema; Apply-Theme
                 foreach ($pn in $paineis) {
@@ -6381,6 +7427,26 @@ if ($SelfTest) {
                     $fs = [IO.File]::Create((Join-Path $dir "$($pn[1])-$tema.png")); $enc.Save($fs); $fs.Dispose()
                 }
             }
+            # Busca rápida aberta (tema escuro)
+            $script:Cfg.Theme = 'dark'; Apply-Theme
+            $ui.NavDownload.IsChecked = $true
+            Show-Palette; $ui.PaletteBox.Text = 'pdf'
+            $win.Dispatcher.Invoke([Action]{}, [System.Windows.Threading.DispatcherPriority]::ApplicationIdle)
+            $el = $win.Content
+            $w = [int]$el.ActualWidth; $hh = [int]$el.ActualHeight
+            $rtb = New-Object System.Windows.Media.Imaging.RenderTargetBitmap($w, $hh, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+            $dv = New-Object System.Windows.Media.DrawingVisual
+            $dc = $dv.RenderOpen()
+            $ret = New-Object System.Windows.Rect(0, 0, $w, $hh)
+            $dc.DrawRectangle($win.Background, $null, $ret)
+            $dc.DrawRectangle((New-Object System.Windows.Media.VisualBrush($el)), $null, $ret)
+            $dc.Close()
+            $rtb.Render($dv)
+            $enc = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
+            $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($rtb))
+            $fs = [IO.File]::Create((Join-Path $dir '0-busca-dark.png')); $enc.Save($fs); $fs.Dispose()
+            Hide-Palette
+            [void]$script:queue.Remove($qa); [void]$script:queue.Remove($qb)
             $script:Cfg.Theme = 'auto'; Apply-Theme; $ui.NavDownload.IsChecked = $true; $ui.NavOwner.Visibility = 'Collapsed'
             $script:selfLog.Add("INFO  fotos da tela: $((Get-ChildItem $dir -Filter *.png).Count)")
         }

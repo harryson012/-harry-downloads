@@ -294,7 +294,7 @@ function Save-Queue {
     try {
         $itens = @($script:queue | Where-Object { $_.State -in @('pending', 'running') } | ForEach-Object {
             [ordered]@{ Url = $_.Url; Mode = $_.Mode; Quality = $_.Quality; Bitrate = $_.Bitrate; Playlist = $_.Playlist; Subs = $_.Subs
-                        Items = $_.Items; ClipStart = $_.ClipStart; ClipEnd = $_.ClipEnd; Title = $_.Title; Archive = $_.Archive; Folder = $_.Folder }
+                        Items = $_.Items; ClipStart = $_.ClipStart; ClipEnd = $_.ClipEnd; Title = $_.Title; Archive = $_.Archive; Folder = $_.Folder; Thumb = $_.Thumb }
         })
         if ($itens.Count -eq 0) { Remove-Item -LiteralPath $QueuePath -Force -ErrorAction SilentlyContinue; return }
         New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
@@ -310,6 +310,7 @@ function Restore-Queue {
             $it = New-QItem "$($x.Url)" "$($x.Mode)" "$($x.Quality)" "$($x.Bitrate)" ([bool]$x.Playlist) ([bool]$x.Subs) $(if ($x.Items) { "$($x.Items)" } else { $null }) $(if ($x.ClipStart) { "$($x.ClipStart)" } else { $null }) $(if ($x.ClipEnd) { "$($x.ClipEnd)" } else { $null }) "$($x.Title)"
             if ($x.Archive) { $it.Archive = "$($x.Archive)" }
             if ($x.Folder) { $it.Folder = "$($x.Folder)" }
+            if ($x.Thumb) { $it.Thumb = "$($x.Thumb)" }
             $it.Status = 'Retomado: aguardando'
             $script:queue.Add($it)
             $n++

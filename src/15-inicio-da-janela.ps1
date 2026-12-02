@@ -7,6 +7,7 @@ $win.Add_ContentRendered({
     $script:updateChecked = $true
     try { Ensure-Tutorials } catch {}
     try { Load-Tutorials } catch {}
+    try { [void](Process-Inbox) } catch {}
     try { [void](Offer-Update) } catch {}
     try {
         if (-not $script:hadConfig -and -not $script:Cfg.Wizard -and -not $SelfTest -and -not $Tray) { Show-Wizard }
@@ -61,7 +62,7 @@ if ($SelfTest) {
     $selfTimer.Interval = [TimeSpan]::FromSeconds(4)
     $selfTimer.Add_Tick({
         $selfTimer.Stop()
-        Self-Step 'menu' { foreach ($n in @('NavPdf', 'NavChannels', 'NavMovies', 'NavWatch', 'NavHistory', 'NavTutorials', 'NavSettings', 'NavDownload')) { $ui[$n].IsChecked = $true } }
+        Self-Step 'menu' { foreach ($n in @('NavConv', 'NavPdf', 'NavChannels', 'NavMovies', 'NavWatch', 'NavHistory', 'NavTutorials', 'NavSettings', 'NavDownload')) { $ui[$n].IsChecked = $true } }
         Self-Step 'cores e temas' { foreach ($t in @('light', 'dark')) { $script:Cfg.Theme = $t; foreach ($k in $Accents.Keys) { $script:Cfg.Accent = $k; Apply-Theme } }; $script:Cfg.Theme = 'auto'; $script:Cfg.Accent = 'roxo'; Apply-Theme }
         Self-Step 'caixa de cor' { if ($ui.AccentBox.Items.Count -ne 6) { throw 'faltam cores' }; if (-not $ui.AccentBox.Items[1].Cor) { throw 'cor sem valor' }; $ui.AccentBox.SelectedIndex = 2; $ui.AccentBox.SelectedIndex = 0 }
         Self-Step 'downloads ao mesmo tempo' { $ui.ParallelBox.SelectedIndex = 2; $ui.ParallelBox.SelectedIndex = 1 }
@@ -226,6 +227,134 @@ if ($SelfTest) {
             Handle-PdfDone @{ T = 'pdfdone'; Ok = $true; Op = 'pages'; Out = (Join-Path $env:TEMP 'harry-pdf-teste\e.pdf'); Files = @() }
             foreach ($mo in @('PdfModeMerge', 'PdfModeSplit', 'PdfModeImg', 'PdfModeLock', 'PdfModeEdit')) { $ui[$mo].IsChecked = $true }
         }
+        Self-Step 'visual: rolagem, chaves e barra de status' {
+            if (-not $win.Resources.Contains([System.Windows.Controls.Primitives.ScrollBar])) { throw 'estilo da barra de rolagem não carregou' }
+            $old = @($ui.Progress.IsIndeterminate, $script:busy)
+            $ui.Progress.IsIndeterminate = $false; $script:busy = $false
+            Update-StatusBar
+            if ($ui.Progress.Visibility -ne 'Collapsed') { throw 'a barrinha não sumiu parada' }
+            $ui.StatusText.Text = 'aviso de teste'; $script:statusAt = (Get-Date).AddSeconds(-30)
+            Update-StatusBar
+            if ($ui.StatusText.Text -ne 'Pronto.') { throw 'o aviso não sumiu sozinho' }
+            $ui.Progress.IsIndeterminate = $old[0]; $script:busy = $old[1]
+            Update-StatusBar
+        }
+        Self-Step 'agendar a fila' {
+            $t = Get-SchedTime '7h30'; if (-not $t -or $t.ToString('HH:mm') -ne '07:30') { throw "7h30 virou $t" }
+            if (Get-SchedTime '25:00') { throw 'aceitou 25:00' }
+            if ((Get-SchedTime '7').ToString('HH:mm') -ne '07:00') { throw '7 não virou 07:00' }
+            $ui.NavDownload.IsChecked = $true
+            $ui.SchedTime.Text = '3:15'
+            $ui.SchedChk.IsChecked = $true
+            if (-not $script:schedAt -or $script:schedAt -le (Get-Date)) { throw 'não agendou' }
+            if ($ui.SchedTime.Text -ne '03:15') { throw "horário não ficou 03:15: $($ui.SchedTime.Text)" }
+            if ("$($ui.DownloadBtn.Content)" -ne 'Adicionar à fila') { throw "botão: $($ui.DownloadBtn.Content)" }
+            $script:schedAt = (Get-Date).AddSeconds(-1)
+            Test-ScheduleDue
+            if ($script:schedAt -or $ui.SchedChk.IsChecked) { throw 'não começou na hora' }
+            if ("$($ui.DownloadBtn.Content)" -ne 'Baixar agora') { throw "botão depois: $($ui.DownloadBtn.Content)" }
+        }
+        Self-Step 'conversor de vídeo e áudio' {
+            if (-not (Test-Path -LiteralPath (Join-Path $Tools 'ffmpeg.exe'))) { Ensure-Tools }
+            $d = Join-Path $env:TEMP 'harry-conv-teste'
+            if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force }
+            New-Item -ItemType Directory -Force -Path $d | Out-Null
+            $src = Join-Path $d 'vídeo de teste.mkv'
+            $p = Start-Process -FilePath (Join-Path $Tools 'ffmpeg.exe') -ArgumentList @('-y', '-f', 'lavfi', '-i', 'testsrc=duration=3:size=320x240:rate=15', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', '-shortest', '-c:v', 'libx264', '-c:a', 'aac', "`"$src`"") -WindowStyle Hidden -PassThru -Wait
+            if (-not (Test-Path -LiteralPath $src)) { throw 'não consegui criar o vídeo de teste' }
+            $pcts = New-Object System.Collections.Generic.List[int]
+            foreach ($fmt in @('mp4', 'mp3', 'm4a', 'wav')) {
+                $out = Join-Path $d "saida.$fmt"
+                Convert-Media $src $out $fmt 192 $null { param($x) $pcts.Add($x) }
+                if (-not (Test-Path -LiteralPath $out) -or (Get-Item -LiteralPath $out).Length -lt 1000) { throw "não converteu para $fmt" }
+            }
+            $sec = Get-MediaSeconds (Join-Path $d 'saida.mp3')
+            if ($sec -lt 2 -or $sec -gt 4) { throw "duração do MP3 estranha: $sec" }
+            $falhou = $false; try { Convert-Media (Join-Path $d 'saida.mp3') (Join-Path $d 'x.mp3') 'mp3' 192 @{ Cancel = $true; Proc = $null } $null } catch { $falhou = $true }
+            if (-not $falhou) { throw 'cancelar não funcionou' }
+            $script:selfLog.Add("INFO  conversor: $($pcts.Count) avisos de andamento")
+            $ui.NavConv.IsChecked = $true
+            $txt = Join-Path $d 'nota.txt'; [IO.File]::WriteAllText($txt, 'x')
+            Add-ConvFiles @($src, $txt, (Join-Path $d 'saida.mp3'))
+            if ($script:convItems.Count -ne 2) { throw "lista do conversor com $($script:convItems.Count) itens" }
+            $ui.ConvMp3.IsChecked = $true
+            if ($ui.ConvBrRow.Visibility -ne 'Visible') { throw 'qualidade do MP3 não apareceu' }
+            Set-ConvBusy $true
+            Handle-Msg @{ T = 'convprog'; I = 1; N = 2; Path = $src; Pct = 50; Name = 'vídeo de teste.mkv' }
+            if ([int]$ui.ConvProgress.Value -ne 25) { throw "andamento: $($ui.ConvProgress.Value)" }
+            Handle-Msg @{ T = 'convdone'; Res = @(@{ In = $src; Out = (Join-Path $d 'saida.mp3'); Ok = $true }); Cancel = $false }
+            if ($ui.ConvOpenBtn.Visibility -ne 'Visible') { throw 'botão de abrir não apareceu' }
+            $ui.ConvMp4.IsChecked = $true
+        }
+        Self-Step 'pdf: numerar, marca d''água e PDF em imagens' {
+            $d = Join-Path $env:TEMP 'harry-pdf-teste'
+            $b = Join-Path $d 'b.pdf'
+            $o = Join-Path $d 'numerado.pdf'
+            [void](Invoke-PdfOp 'stamp' @($b) $o @{ Numbers = $true; Start = 2; Format = 'de'; Pos = 'center'; Mark = 'CONFIDENCIAL ÇÃO' })
+            if ((Get-PdfPageCount $o) -ne 6) { throw 'número de páginas mudou' }
+            [void](Invoke-Qpdf @('--check', $o))
+            $t1 = Join-Path $d 'th-orig'; $t2 = Join-Path $d 'th-num'
+            [void](Save-PdfThumbs $b $t1 120 { param($i, $n, $png) })
+            [void](Save-PdfThumbs $o $t2 120 { param($i, $n, $png) })
+            foreach ($i in 1..2) {
+                $h1 = (Get-FileHash -LiteralPath (Join-Path $t1 ('p{0:D4}.png' -f $i))).Hash
+                $h2 = (Get-FileHash -LiteralPath (Join-Path $t2 ('p{0:D4}.png' -f $i))).Hash
+                if ($h1 -eq $h2) { throw "a página $i ficou igual (nada foi desenhado)" }
+            }
+            $o2 = Join-Path $d 'so-numero.pdf'
+            [void](Invoke-PdfOp 'stamp' @($b) $o2 @{ Numbers = $true; Start = 1; Format = 'num'; Pos = 'topright'; Mark = $null })
+            if ((Get-PdfPageCount $o2) -ne 6) { throw 'só número: páginas erradas' }
+            $im = @(Invoke-PdfOp 'toimages' @($b) (Join-Path $d 'imgs-jpg') @{ Fmt = 'jpg'; Dpi = 150 })
+            if ($im.Count -ne 6 -or -not ($im[0] -like '*.jpg')) { throw "PDF em JPG deu $($im.Count)" }
+            $rd = [IO.File]::OpenRead($im[0]); $fr = [System.Windows.Media.Imaging.BitmapFrame]::Create($rd, 'None', 'OnLoad'); $rd.Dispose()
+            if ($fr.PixelWidth -lt 1100 -or $fr.PixelWidth -gt 1350) { throw "150 DPI deu largura $($fr.PixelWidth)" }
+            $im2 = @(Invoke-PdfOp 'toimages' @($b) (Join-Path $d 'imgs-png') @{ Fmt = 'png'; Dpi = 96 })
+            if ($im2.Count -ne 6 -or -not ($im2[5] -like '*.png')) { throw 'PDF em PNG falhou' }
+            $ui.NavPdf.IsChecked = $true; $ui.PdfModeStamp.IsChecked = $true; Set-StampFile $b
+            $ui.PdfMarkChk.IsChecked = $true
+            $op = Get-StampOpt
+            if (-not $op.Numbers -or $op.Mark -ne 'CONFIDENCIAL') { throw 'opções da tela erradas' }
+            $ui.PdfMarkChk.IsChecked = $false
+        }
+        Self-Step 'menu do botão direito e pedidos' {
+            Set-ContextMenu $true
+            $k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Classes\SystemFileAssociations\.pdf\shell\HarryDownloads')
+            if (-not $k -or $k.GetValue('ExtendedSubCommandsKey') -ne 'HarryDownloads.Menu.pdf') { throw 'menu do PDF não foi criado' }
+            $k.Close()
+            $c = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Classes\HarryDownloads.Menu.media\shell\01_converter\command')
+            if (-not $c -or "$($c.GetValue(''))" -notmatch '-Acao converter -Arquivo "%1"') { throw "comando errado: $(if ($c) { $c.GetValue('') })" }
+            $c.Close()
+            $d = Join-Path $env:TEMP 'harry-pdf-teste'
+            $script:pdfMerge.Clear(); $script:convItems.Clear()
+            New-Item -ItemType Directory -Force -Path $InboxDir | Out-Null
+            $k2 = 0
+            foreach ($par in @(@('pdf-juntar', (Join-Path $d 'a.pdf')), @('pdf-juntar', (Join-Path $d 'b.pdf')), @('converter', (Join-Path $env:TEMP 'harry-conv-teste\saida.mp3')))) {
+                $k2++; [IO.File]::WriteAllLines((Join-Path $InboxDir "teste$k2.txt"), [string[]]$par, (New-Object Text.UTF8Encoding $false))
+            }
+            if (-not (Process-Inbox)) { throw 'não leu os pedidos' }
+            if ($script:pdfMerge.Count -ne 2) { throw "juntar recebeu $($script:pdfMerge.Count)" }
+            if ($script:convItems.Count -ne 1 -or -not $ui.NavConv.IsChecked) { throw 'converter não recebeu o arquivo' }
+            if (@(Get-ChildItem -LiteralPath $InboxDir -Filter *.txt).Count) { throw 'os pedidos não foram apagados' }
+            Set-ContextMenu $false
+            if ([Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Classes\SystemFileAssociations\.pdf\shell\HarryDownloads')) { throw 'o menu não saiu' }
+            $script:pdfMerge.Clear(); $script:convItems.Clear()
+        }
+        Self-Step 'busca rápida (Ctrl+K)' {
+            Show-Palette
+            if ($ui.Palette.Visibility -ne 'Visible') { throw 'não abriu' }
+            $ui.PaletteBox.Text = 'juntar pdf'
+            if (@($ui.PaletteList.ItemsSource)[0].Nome -ne 'Juntar PDFs') { throw "primeiro resultado: $(@($ui.PaletteList.ItemsSource)[0].Nome)" }
+            $ui.PaletteBox.Text = 'marca dagua'
+            if (@($ui.PaletteList.ItemsSource).Count -lt 1) { throw 'não achou marca d''água sem acento' }
+            $ui.PaletteBox.Text = 'mp3'
+            if (-not (@($ui.PaletteList.ItemsSource) | Where-Object { $_.Nome -eq 'Extrair o áudio em MP3' })) { throw 'não achou MP3' }
+            $ui.PaletteBox.Text = 'xyzxyz'
+            if ($ui.PaletteEmpty.Visibility -ne 'Visible') { throw 'não avisou que não achou' }
+            $ui.PaletteBox.Text = 'juntar'
+            Invoke-PaletteItem $ui.PaletteList.SelectedItem
+            if ($ui.Palette.Visibility -ne 'Collapsed' -or -not $ui.NavPdf.IsChecked -or -not $ui.PdfModeMerge.IsChecked) { throw 'não abriu Juntar PDFs' }
+            foreach ($it in $PaletteItems) { if (-not $it.A) { throw "item sem ação: $($it.Nome)" } }
+        }
         Self-Step 'canva' {
             $f = Join-Path $env:TEMP 'harry-canva-teste.mp3'
             [IO.File]::WriteAllBytes($f, [byte[]](1..20))
@@ -299,12 +428,19 @@ if ($SelfTest) {
         Self-Step 'fotos da tela' {
             $dir = Join-Path $env:TEMP 'harry-capturas'
             New-Item -ItemType Directory -Force -Path $dir | Out-Null
-            $paineis = @(@('NavDownload', '1-baixar'), @('NavMovies', '2-filmes'), @('NavChannels', '3-canais'), @('NavSend', '4-enviar'), @('NavPdf', '4b-pdf'), @('NavWatch', '5-onde-assistir'), @('NavHistory', '6-historico'), @('NavTutorials', '7-tutoriais'), @('NavSettings', '8-configuracoes'), @('NavOwner', '9-painel-do-dono'))
+            $paineis = @(@('NavDownload', '1-baixar'), @('NavMovies', '2-filmes'), @('NavChannels', '3-canais'), @('NavSend', '4-enviar'), @('NavPdf', '4b-pdf'), @('NavConv', '4c-converter'), @('NavWatch', '5-onde-assistir'), @('NavHistory', '6-historico'), @('NavTutorials', '7-tutoriais'), @('NavSettings', '8-configuracoes'), @('NavOwner', '9-painel-do-dono'))
             $ui.NavOwner.Visibility = 'Visible'
             Handle-OwnerStats @{ T = 'own'; Ok = $true; Lista = @(@{ Versao = 'v1.10.0'; Data = '2026-12-01T10:00:00Z'; Zip = 14; Exe = 6 }, @{ Versao = 'v1.9.0'; Data = '2026-12-01T09:00:00Z'; Zip = 22; Exe = 9 }, @{ Versao = 'v1.8.5'; Data = '2026-11-30T10:00:00Z'; Zip = 19; Exe = 4 }) }
             try { $ui.OwnList.SelectedIndex = 1 } catch {}
             try { $ui.TutList.SelectedIndex = 2 } catch {}
             try { $ui.HistList.SelectedIndex = 0 } catch {}
+            # Fila com dois cartões para a foto
+            $thumbFoto = Join-Path $env:TEMP 'harry-pdf-teste\thumbs\p0002.png'
+            $qa = New-QItem 'https://www.youtube.com/watch?v=foto1' 'video' '1080' '192' $false $false $null $null $null 'Vídeo de exemplo: como fazer pão caseiro'
+            $qa.State = 'done'; $qa.Status = 'Concluído'; $qa.Percent = 100; if (Test-Path -LiteralPath $thumbFoto) { $qa.Thumb = $thumbFoto }
+            $qb = New-QItem 'https://www.youtube.com/watch?v=foto2' 'mp3' '' '320' $false $false $null $null $null 'Podcast semanal: episódio 42'
+            $qb.Status = 'Agendado para 02:00'; $qb.Percent = 0
+            $script:queue.Add($qa); $script:queue.Add($qb); $ui.QueueCard.Visibility = 'Visible'
             foreach ($tema in @('light', 'dark')) {
                 $script:Cfg.Theme = $tema; Apply-Theme
                 foreach ($pn in $paineis) {
@@ -325,6 +461,26 @@ if ($SelfTest) {
                     $fs = [IO.File]::Create((Join-Path $dir "$($pn[1])-$tema.png")); $enc.Save($fs); $fs.Dispose()
                 }
             }
+            # Busca rápida aberta (tema escuro)
+            $script:Cfg.Theme = 'dark'; Apply-Theme
+            $ui.NavDownload.IsChecked = $true
+            Show-Palette; $ui.PaletteBox.Text = 'pdf'
+            $win.Dispatcher.Invoke([Action]{}, [System.Windows.Threading.DispatcherPriority]::ApplicationIdle)
+            $el = $win.Content
+            $w = [int]$el.ActualWidth; $hh = [int]$el.ActualHeight
+            $rtb = New-Object System.Windows.Media.Imaging.RenderTargetBitmap($w, $hh, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+            $dv = New-Object System.Windows.Media.DrawingVisual
+            $dc = $dv.RenderOpen()
+            $ret = New-Object System.Windows.Rect(0, 0, $w, $hh)
+            $dc.DrawRectangle($win.Background, $null, $ret)
+            $dc.DrawRectangle((New-Object System.Windows.Media.VisualBrush($el)), $null, $ret)
+            $dc.Close()
+            $rtb.Render($dv)
+            $enc = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
+            $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($rtb))
+            $fs = [IO.File]::Create((Join-Path $dir '0-busca-dark.png')); $enc.Save($fs); $fs.Dispose()
+            Hide-Palette
+            [void]$script:queue.Remove($qa); [void]$script:queue.Remove($qb)
             $script:Cfg.Theme = 'auto'; Apply-Theme; $ui.NavDownload.IsChecked = $true; $ui.NavOwner.Visibility = 'Collapsed'
             $script:selfLog.Add("INFO  fotos da tela: $((Get-ChildItem $dir -Filter *.png).Count)")
         }

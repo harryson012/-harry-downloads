@@ -18,6 +18,15 @@ trap {
 }
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms, System.Drawing
 
+# Pedido do botão direito do mouse: fica guardado para a janela (esta ou a que já está aberta) atender
+$InboxDir = Join-Path $AppDir 'entrada'
+if ($Acao -and $Arquivo) {
+    try {
+        New-Item -ItemType Directory -Force -Path $InboxDir | Out-Null
+        $nomeIn = '{0:yyyyMMddHHmmssfff}-{1}.txt' -f (Get-Date), [guid]::NewGuid().ToString('N').Substring(0, 6)
+        [IO.File]::WriteAllLines((Join-Path $InboxDir $nomeIn), [string[]]@($Acao, $Arquivo), (New-Object Text.UTF8Encoding $false))
+    } catch {}
+}
 # Só um Harry Downloads aberto por vez: se já houver um, ele aparece e este fecha
 $script:instMutex = $null
 if (-not $SelfTest -and -not $Diagnose) {
@@ -52,6 +61,9 @@ public class HarryItem : INotifyPropertyChanged {
     public string State { get; set; }
     public string Archive { get; set; }
     public string Folder { get; set; }
+    public string Glyph { get; set; }
+    string _thumb;
+    public string Thumb { get { return _thumb; } set { _thumb = value; N("Thumb"); } }
     public string Title { get { return _title; } set { _title = value; N("Title"); } }
     public string Status { get { return _status; } set { _status = value; N("Status"); } }
     public double Percent { get { return _pct; } set { _pct = value; N("Percent"); } }
@@ -82,6 +94,7 @@ namespace HarryNative {
         [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SetCurrentProcessExplicitAppUserModelID(string id);
         [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
+        [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);
     }
 }
 "@
@@ -144,8 +157,102 @@ try {
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
     </Style>
+    <SolidColorBrush x:Key="ScrollBrush" Color="#C9C6D6"/>
+    <SolidColorBrush x:Key="ScrollHoverBrush" Color="#A9A5BC"/>
+    <!-- Barras de rolagem finas e arredondadas, na cor do tema -->
+    <Style x:Key="ScrollThumb" TargetType="Thumb">
+      <Setter Property="OverridesDefaultStyle" Value="True"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Thumb">
+            <Border x:Name="t" CornerRadius="4" Background="{DynamicResource ScrollBrush}"/>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="t" Property="Background" Value="{DynamicResource ScrollHoverBrush}"/></Trigger>
+              <Trigger Property="IsDragging" Value="True"><Setter TargetName="t" Property="Background" Value="{DynamicResource ScrollHoverBrush}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="ScrollPage" TargetType="RepeatButton">
+      <Setter Property="OverridesDefaultStyle" Value="True"/>
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="IsTabStop" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="ScrollBar">
+      <Setter Property="OverridesDefaultStyle" Value="True"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Width" Value="10"/>
+      <Setter Property="MinWidth" Value="10"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ScrollBar">
+            <Grid Background="Transparent">
+              <Track x:Name="PART_Track" IsDirectionReversed="True" Margin="2,3">
+                <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource ScrollPage}" Command="ScrollBar.PageUpCommand"/></Track.DecreaseRepeatButton>
+                <Track.Thumb><Thumb Style="{StaticResource ScrollThumb}"/></Track.Thumb>
+                <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource ScrollPage}" Command="ScrollBar.PageDownCommand"/></Track.IncreaseRepeatButton>
+              </Track>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="Orientation" Value="Horizontal">
+          <Setter Property="Width" Value="Auto"/>
+          <Setter Property="MinWidth" Value="0"/>
+          <Setter Property="Height" Value="10"/>
+          <Setter Property="MinHeight" Value="10"/>
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="ScrollBar">
+                <Grid Background="Transparent">
+                  <Track x:Name="PART_Track" IsDirectionReversed="False" Margin="3,2">
+                    <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource ScrollPage}" Command="ScrollBar.PageLeftCommand"/></Track.DecreaseRepeatButton>
+                    <Track.Thumb><Thumb Style="{StaticResource ScrollThumb}"/></Track.Thumb>
+                    <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource ScrollPage}" Command="ScrollBar.PageRightCommand"/></Track.IncreaseRepeatButton>
+                  </Track>
+                </Grid>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <!-- Caixinhas de marcar viram chaves liga/desliga -->
     <Style TargetType="CheckBox">
       <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <Grid Background="Transparent">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+              <Border x:Name="track" Width="36" Height="20" CornerRadius="10" Background="{DynamicResource TrackBrush}" BorderBrush="{DynamicResource InBrBrush}" BorderThickness="1" VerticalAlignment="Center">
+                <Ellipse x:Name="knob" Width="14" Height="14" Fill="{DynamicResource SubBrush}" HorizontalAlignment="Left" Margin="2,0,0,0"/>
+              </Border>
+              <ContentPresenter x:Name="cp" Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="track" Property="BorderBrush" Value="{DynamicResource AccHoverBrush}"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="track" Property="Background" Value="{DynamicResource AccBrush}"/>
+                <Setter TargetName="track" Property="BorderBrush" Value="{DynamicResource AccBrush}"/>
+                <Setter TargetName="knob" Property="Fill" Value="White"/>
+                <Setter TargetName="knob" Property="HorizontalAlignment" Value="Right"/>
+                <Setter TargetName="knob" Property="Margin" Value="0,0,2,0"/>
+              </Trigger>
+              <Trigger Property="Content" Value="{x:Null}"><Setter TargetName="cp" Property="Margin" Value="0"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
     <Style TargetType="Expander">
       <Setter Property="Foreground" Value="{DynamicResource SubBrush}"/>
@@ -339,7 +446,7 @@ try {
         <Setter.Value>
           <ControlTemplate TargetType="RadioButton">
             <Grid>
-              <Border x:Name="b" Background="Transparent" CornerRadius="10" Padding="14,10">
+              <Border x:Name="b" Background="Transparent" CornerRadius="10" Padding="14,9">
                 <StackPanel Orientation="Horizontal">
                   <TextBlock x:Name="ico" Text="{TemplateBinding Tag}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Width="20" Margin="0,0,12,0" VerticalAlignment="Center" TextAlignment="Center" Foreground="#8E88AD"/>
                   <ContentPresenter VerticalAlignment="Center"/>
@@ -434,7 +541,7 @@ try {
     <!-- Menu lateral -->
     <Border Background="#1B1730">
       <DockPanel>
-        <Grid DockPanel.Dock="Top" Margin="22,26,18,24">
+        <Grid DockPanel.Dock="Top" Margin="22,24,18,16">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto"/>
             <ColumnDefinition/>
@@ -449,21 +556,39 @@ try {
             <TextBlock Text="Vídeos, músicas e filmes livres" Foreground="#8E88AD" FontSize="11" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
           </StackPanel>
         </Grid>
-        <Border DockPanel.Dock="Bottom" Margin="16,0,16,18" Padding="12,9" CornerRadius="10" Background="#241F3A">
+        <Button x:Name="PaletteBtn" DockPanel.Dock="Top" Margin="16,0,16,10" Cursor="Hand" Focusable="False" ToolTip="Procure qualquer ferramenta pelo nome (Ctrl+K)">
+          <Button.Template>
+            <ControlTemplate TargetType="Button">
+              <Border x:Name="b" Background="#241F3A" CornerRadius="10" Padding="12,8">
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" Foreground="#8E88AD" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="1" Text="Buscar ferramenta..." Foreground="#8E88AD" FontSize="13" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                  <Border Grid.Column="2" Background="#2E2750" CornerRadius="5" Padding="6,1" VerticalAlignment="Center"><TextBlock Text="Ctrl+K" Foreground="#A9A4C0" FontSize="11"/></Border>
+                </Grid>
+              </Border>
+              <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#2E2750"/></Trigger></ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Button.Template>
+        </Button>
+        <Border DockPanel.Dock="Bottom" Margin="16,8,16,18" Padding="12,9" CornerRadius="10" Background="#241F3A">
           <TextBlock x:Name="ToolsStatus" Foreground="#A9A4C0" FontSize="12" TextWrapping="Wrap" Text="● Preparando ferramentas..."/>
         </Border>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel>
           <RadioButton x:Name="NavDownload" Style="{StaticResource NavBtn}" IsChecked="True" Tag="&#xE896;" Content="Baixar vídeos e músicas"/>
           <RadioButton x:Name="NavMovies" Style="{StaticResource NavBtn}" Tag="&#xE8B2;" Content="Filmes e séries livres"/>
           <RadioButton x:Name="NavChannels" Style="{StaticResource NavBtn}" Tag="&#xE93E;" Content="Canais seguidos"/>
           <RadioButton x:Name="NavSend" Style="{StaticResource NavBtn}" Tag="&#xE898;" Content="Enviar arquivos"/>
           <RadioButton x:Name="NavPdf" Style="{StaticResource NavBtn}" Tag="&#xEA90;" Content="Ferramentas de PDF"/>
+          <RadioButton x:Name="NavConv" Style="{StaticResource NavBtn}" Tag="&#xE895;" Content="Converter vídeo e áudio"/>
           <RadioButton x:Name="NavWatch" Style="{StaticResource NavBtn}" Tag="&#xE7F4;" Content="Onde assistir"/>
           <RadioButton x:Name="NavHistory" Style="{StaticResource NavBtn}" Tag="&#xE81C;" Content="Histórico"/>
           <RadioButton x:Name="NavTutorials" Style="{StaticResource NavBtn}" Tag="&#xE768;" Content="Tutoriais"/>
           <RadioButton x:Name="NavSettings" Style="{StaticResource NavBtn}" Tag="&#xE713;" Content="Configurações"/>
           <RadioButton x:Name="NavOwner" Style="{StaticResource NavBtn}" Tag="&#xE9D2;" Content="Painel do dono" Visibility="Collapsed"/>
         </StackPanel>
+        </ScrollViewer>
       </DockPanel>
     </Border>
 
@@ -596,27 +721,35 @@ try {
           </Border>
 
           <Button x:Name="DownloadBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE896;" Content="Baixar agora" FontSize="16" Padding="40,14" HorizontalAlignment="Left" Margin="0,18,0,0"/>
+          <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+            <CheckBox x:Name="SchedChk" Content="Agendar: começar a fila às" VerticalAlignment="Center"/>
+            <TextBox x:Name="SchedTime" Style="{StaticResource SmallInput}" Width="64" Margin="10,0,0,0" Text="02:00" HorizontalContentAlignment="Center" VerticalAlignment="Center"/>
+            <TextBlock x:Name="SchedInfo" Style="{StaticResource Sub}" Margin="12,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="470"/>
+          </StackPanel>
 
           <Border x:Name="QueueCard" Style="{StaticResource Card}" Margin="0,14,0,0" Padding="14" Visibility="Collapsed">
             <StackPanel>
               <TextBlock Style="{StaticResource Label}" Margin="6,0,0,8"><Run Text="&#xE8FD;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" Foreground="{DynamicResource SecFgBrush}"/><Run Text="   Fila de downloads"/></TextBlock>
-              <ListView x:Name="QueueList" BorderThickness="0" FontSize="13" MaxHeight="260">
-                <ListView.View>
-                  <GridView>
-                    <GridViewColumn Header="Título" Width="340" DisplayMemberBinding="{Binding Title}"/>
-                    <GridViewColumn Header="Tipo" Width="170" DisplayMemberBinding="{Binding Kind}"/>
-                    <GridViewColumn Header="Andamento" Width="230">
-                      <GridViewColumn.CellTemplate>
-                        <DataTemplate>
-                          <StackPanel Width="210">
-                            <TextBlock Text="{Binding Status}" FontSize="12" TextTrimming="CharacterEllipsis"/>
-                            <ProgressBar Value="{Binding Percent}" Height="5" Margin="0,3,0,0" Minimum="0" Maximum="100" Foreground="{DynamicResource AccBrush}" Background="{DynamicResource TrackBrush}" BorderThickness="0"/>
-                          </StackPanel>
-                        </DataTemplate>
-                      </GridViewColumn.CellTemplate>
-                    </GridViewColumn>
-                  </GridView>
-                </ListView.View>
+              <ListView x:Name="QueueList" BorderThickness="0" FontSize="13" MaxHeight="340" Background="Transparent" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListView.ItemTemplate>
+                  <DataTemplate>
+                    <Grid Margin="0,4">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                      <Border Width="96" Height="54" CornerRadius="8" Background="{DynamicResource SecBgBrush}" ClipToBounds="True">
+                        <Grid>
+                          <TextBlock Text="{Binding Glyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="22" Foreground="{DynamicResource SecFgBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          <Image Source="{Binding Thumb}" Stretch="UniformToFill"/>
+                        </Grid>
+                      </Border>
+                      <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock FontSize="12" Foreground="{DynamicResource SubBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"><Run Text="{Binding Kind, Mode=OneWay}"/><Run Text="   •   "/><Run Text="{Binding Status, Mode=OneWay}"/></TextBlock>
+                        <ProgressBar Value="{Binding Percent, Mode=OneWay}" Height="5" Margin="0,7,0,0" Minimum="0" Maximum="100" Foreground="{DynamicResource AccBrush}" Background="{DynamicResource TrackBrush}" BorderThickness="0"/>
+                      </StackPanel>
+                      <Button Grid.Column="2" Style="{StaticResource SecondaryBtn}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontWeight="Normal" FontSize="12" Content="&#xE711;" Padding="10,9" VerticalAlignment="Center" ToolTip="Tirar da fila (ou cancelar, se estiver baixando)"/>
+                    </Grid>
+                  </DataTemplate>
+                </ListView.ItemTemplate>
               </ListView>
               <StackPanel Orientation="Horizontal" Margin="6,10,0,0">
                 <Button x:Name="QRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Remover selecionado"/>
@@ -862,6 +995,8 @@ try {
             <RadioButton x:Name="PdfModeMerge" Style="{StaticResource TabChip}" Tag="&#xEA86;" Content="Juntar" IsChecked="True"/>
             <RadioButton x:Name="PdfModeSplit" Style="{StaticResource TabChip}" Tag="&#xE8C6;" Content="Separar"/>
             <RadioButton x:Name="PdfModeEdit" Style="{StaticResource TabChip}" Tag="&#xE7C3;" Content="Editar páginas"/>
+            <RadioButton x:Name="PdfModeStamp" Style="{StaticResource TabChip}" Tag="&#xE8FD;" Content="Numerar e marca d'água"/>
+            <RadioButton x:Name="PdfModeToImg" Style="{StaticResource TabChip}" Tag="&#xE91B;" Content="PDF em imagens"/>
             <RadioButton x:Name="PdfModeImg" Style="{StaticResource TabChip}" Tag="&#xEB9F;" Content="JPG e PNG em PDF"/>
             <RadioButton x:Name="PdfModeLock" Style="{StaticResource TabChip}" Tag="&#xE72E;" Content="Senha"/>
           </WrapPanel>
@@ -950,6 +1085,67 @@ try {
             </StackPanel>
           </Border>
 
+          <!-- Numerar e marca d'água -->
+          <Border x:Name="PdfStamp" Style="{StaticResource Card}" Margin="0,6,0,0" Visibility="Collapsed">
+            <StackPanel>
+              <TextBlock Text="Numere as páginas e coloque marca d'água" Style="{StaticResource Label}"/>
+              <Grid Margin="0,4,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBox x:Name="PdfStampFile" Style="{StaticResource Input}" IsReadOnly="True"/>
+                <Button x:Name="PdfStampPickBtn" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Tag="&#xE8E5;" Content="Escolher PDF" Margin="8,0,0,0"/>
+              </Grid>
+              <CheckBox x:Name="PdfNumChk" Content="Numerar as páginas" IsChecked="True" Margin="0,16,0,10"/>
+              <WrapPanel x:Name="PdfNumOpts" Margin="46,0,0,0">
+                <TextBlock Text="Onde:" VerticalAlignment="Center" Margin="0,0,8,8"/>
+                <ComboBox x:Name="PdfNumPos" Width="190" Margin="0,0,18,8">
+                  <ComboBoxItem Content="Embaixo, no meio" IsSelected="True"/>
+                  <ComboBoxItem Content="Embaixo, à direita"/>
+                  <ComboBoxItem Content="Em cima, à direita"/>
+                </ComboBox>
+                <TextBlock Text="Formato:" VerticalAlignment="Center" Margin="0,0,8,8"/>
+                <ComboBox x:Name="PdfNumFmt" Width="170" Margin="0,0,18,8">
+                  <ComboBoxItem Content="1, 2, 3..." IsSelected="True"/>
+                  <ComboBoxItem Content="Página 1 de 10"/>
+                  <ComboBoxItem Content="1/10"/>
+                </ComboBox>
+                <TextBlock Text="Numerar a partir da página" VerticalAlignment="Center" Margin="0,0,8,8"/>
+                <TextBox x:Name="PdfNumStart" Style="{StaticResource SmallInput}" Width="50" Text="1" HorizontalContentAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,8"/>
+              </WrapPanel>
+              <CheckBox x:Name="PdfMarkChk" Content="Colocar marca d'água (texto clarinho na diagonal de cada página)" Margin="0,12,0,10"/>
+              <StackPanel x:Name="PdfMarkOpts" Orientation="Horizontal" Margin="46,0,0,0">
+                <TextBlock Text="Texto:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <TextBox x:Name="PdfMarkText" Style="{StaticResource Input}" Width="320" Text="CONFIDENCIAL"/>
+              </StackPanel>
+              <Button x:Name="PdfStampBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE8FD;" Content="Aplicar no PDF" HorizontalAlignment="Left" Margin="0,16,0,0"/>
+            </StackPanel>
+          </Border>
+
+          <!-- PDF em imagens -->
+          <Border x:Name="PdfToImg" Style="{StaticResource Card}" Margin="0,6,0,0" Visibility="Collapsed">
+            <StackPanel>
+              <TextBlock Text="Transforme as páginas de um PDF em imagens" Style="{StaticResource Label}"/>
+              <Grid Margin="0,4,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBox x:Name="PdfToImgFile" Style="{StaticResource Input}" IsReadOnly="True"/>
+                <Button x:Name="PdfToImgPickBtn" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Tag="&#xE8E5;" Content="Escolher PDF" Margin="8,0,0,0"/>
+              </Grid>
+              <TextBlock x:Name="PdfToImgInfo" Style="{StaticResource Sub}" Margin="0,6,0,12" Text="Cada página vira uma imagem, numa pasta nova ao lado do PDF."/>
+              <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                <RadioButton x:Name="PdfToImgJpg" Content="JPG (arquivo menor)" IsChecked="True" Foreground="{DynamicResource InkBrush}" Margin="0,0,24,0"/>
+                <RadioButton x:Name="PdfToImgPng" Content="PNG (máxima nitidez)" Foreground="{DynamicResource InkBrush}"/>
+              </StackPanel>
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="Resolução:" VerticalAlignment="Center"/>
+                <ComboBox x:Name="PdfToImgDpi" Width="300" Margin="10,0,0,0">
+                  <ComboBoxItem Content="Normal (150 DPI): boa para a tela" IsSelected="True"/>
+                  <ComboBoxItem Content="Alta (300 DPI): boa para imprimir"/>
+                  <ComboBoxItem Content="Leve (96 DPI): arquivos pequenos"/>
+                </ComboBox>
+              </StackPanel>
+              <Button x:Name="PdfToImgBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE91B;" Content="Converter em imagens" HorizontalAlignment="Left" Margin="0,16,0,0"/>
+            </StackPanel>
+          </Border>
+
           <!-- Fotos em PDF -->
           <Border x:Name="PdfImg" Style="{StaticResource Card}" Margin="0,6,0,0" Visibility="Collapsed">
             <StackPanel>
@@ -999,6 +1195,55 @@ try {
                 <Button x:Name="PdfOpenBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE8E5;" Content="Abrir PDF"/>
                 <Button x:Name="PdfFolderBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE838;" Content="Mostrar na pasta" Margin="8,0,0,0"/>
               </StackPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- ===================== Painel: Converter ===================== -->
+      <ScrollViewer x:Name="PanelConv" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+        <StackPanel x:Name="ConvDrop" Margin="30,26,30,24" AllowDrop="True" Background="Transparent">
+          <TextBlock Text="Converter vídeo e áudio" Style="{StaticResource H1}"/>
+          <TextBlock Style="{StaticResource Sub}" Margin="0,4,0,16" TextWrapping="Wrap" Text="Converta arquivos que já estão no computador: vídeo para MP4, ou só o áudio em MP3, M4A ou WAV. Tudo é feito aqui, sem internet."/>
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <TextBlock Text="Arquivos" Style="{StaticResource Label}"/>
+              <TextBlock Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,0,0,10" Text="Adicione vídeos ou músicas (ou arraste para cá). Aceita MP4, MKV, MOV, AVI, WEBM, MP3, M4A, WAV, FLAC, OGG e outros."/>
+              <ListBox x:Name="ConvList" Height="150" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}" Background="Transparent" Foreground="{DynamicResource InkBrush}" HorizontalContentAlignment="Stretch">
+                <ListBox.ItemTemplate><DataTemplate><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="{Binding Ico}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Foreground="{DynamicResource SecFgBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="{Binding Texto}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/><TextBlock Grid.Column="2" Text="{Binding Estado}" Foreground="{DynamicResource SubBrush}" FontSize="12" Margin="10,0,4,0" VerticalAlignment="Center"/></Grid></DataTemplate></ListBox.ItemTemplate>
+              </ListBox>
+              <WrapPanel Margin="0,10,0,0">
+                <Button x:Name="ConvAddBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE710;" Content="Adicionar arquivos" Margin="0,0,8,8"/>
+                <Button x:Name="ConvRemoveBtn" Style="{StaticResource SecondaryBtn}" Content="Remover" Margin="0,0,8,8"/>
+                <Button x:Name="ConvClearBtn" Style="{StaticResource SecondaryBtn}" Content="Limpar" Margin="0,0,8,8"/>
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+            <StackPanel>
+              <TextBlock Text="Converter para" Style="{StaticResource Label}"/>
+              <WrapPanel Margin="0,4,0,0">
+                <RadioButton x:Name="ConvMp4" Style="{StaticResource TabChip}" Tag="&#xE714;" Content="MP4 (vídeo)" IsChecked="True"/>
+                <RadioButton x:Name="ConvMp3" Style="{StaticResource TabChip}" Tag="&#xEC4F;" Content="MP3 (só o áudio)"/>
+                <RadioButton x:Name="ConvM4a" Style="{StaticResource TabChip}" Tag="&#xE7F6;" Content="M4A (só o áudio)"/>
+                <RadioButton x:Name="ConvWav" Style="{StaticResource TabChip}" Tag="&#xE767;" Content="WAV (sem compressão)"/>
+              </WrapPanel>
+              <StackPanel x:Name="ConvBrRow" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
+                <TextBlock Text="Qualidade do áudio:" VerticalAlignment="Center"/>
+                <ComboBox x:Name="ConvBr" Width="240" Margin="10,0,0,0">
+                  <ComboBoxItem Content="320 kbps (máxima)"/>
+                  <ComboBoxItem Content="192 kbps (recomendado)" IsSelected="True"/>
+                  <ComboBoxItem Content="128 kbps (arquivo menor)"/>
+                </ComboBox>
+              </StackPanel>
+              <TextBlock x:Name="ConvHint" Style="{StaticResource Sub}" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap" Text="MP4 funciona em qualquer celular, TV e computador. O arquivo novo fica na mesma pasta do original."/>
+              <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                <Button x:Name="ConvBtn" Style="{StaticResource PrimaryBtn}" Tag="&#xE895;" Content="Converter"/>
+                <Button x:Name="ConvCancelBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE711;" Content="Cancelar" Margin="8,0,0,0" Visibility="Collapsed"/>
+              </StackPanel>
+              <ProgressBar x:Name="ConvProgress" Height="8" Margin="0,14,0,0" Minimum="0" Maximum="100" Foreground="{DynamicResource AccBrush}" Background="{DynamicResource TrackBrush}" BorderThickness="0" Visibility="Collapsed"/>
+              <TextBlock x:Name="ConvStatus" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,8,0,0"/>
+              <Button x:Name="ConvOpenBtn" Style="{StaticResource SecondaryBtn}" Tag="&#xE838;" Content="Mostrar na pasta" HorizontalAlignment="Left" Margin="0,10,0,0" Visibility="Collapsed"/>
             </StackPanel>
           </Border>
         </StackPanel>
@@ -1341,6 +1586,7 @@ try {
               </StackPanel>
               <CheckBox x:Name="TrayChk" Content="Ao fechar a janela, continuar perto do relógio (e oferecer baixar os links que eu copiar)" Margin="0,14,0,0"/>
               <CheckBox x:Name="AutostartChk" Content="Abrir o Harry Downloads junto com o Windows (fica perto do relógio)" Margin="0,8,0,0"/>
+              <CheckBox x:Name="CtxMenuChk" Content="Mostrar o Harry Downloads no botão direito do mouse (em PDFs, imagens, vídeos e músicas)" Margin="0,8,0,0"/>
             </StackPanel>
           </Border>
           <Border Style="{StaticResource Card}" Margin="0,14,0,0" Visibility="Collapsed">
@@ -1389,6 +1635,42 @@ try {
           <Button x:Name="CancelBtn" Grid.Column="1" Style="{StaticResource SecondaryBtn}" Tag="&#xE711;" Content="Cancelar" Margin="16,0,0,0" IsEnabled="False" VerticalAlignment="Center"/>
         </Grid>
       </Border>
+    </Grid>
+
+    <!-- Busca rápida (Ctrl+K) -->
+    <Grid x:Name="Palette" Grid.ColumnSpan="2" Visibility="Collapsed" Background="#99000000" Panel.ZIndex="50">
+      <Grid Width="580" VerticalAlignment="Top" Margin="0,80,0,0">
+        <Border Background="{DynamicResource CardBrush}" CornerRadius="14">
+          <Border.Effect><DropShadowEffect BlurRadius="28" ShadowDepth="6" Opacity="0.35"/></Border.Effect>
+        </Border>
+        <Border Background="{DynamicResource CardBrush}" CornerRadius="14" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" Padding="10">
+          <StackPanel>
+            <Grid Margin="6,4,6,8">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+              <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" Foreground="{DynamicResource SecFgBrush}" VerticalAlignment="Center"/>
+              <TextBox x:Name="PaletteBox" Grid.Column="1" Margin="10,0,0,0" FontSize="16" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource InkBrush}" CaretBrush="{DynamicResource InkBrush}" VerticalContentAlignment="Center"/>
+              <TextBlock x:Name="PaletteHint" Grid.Column="1" Margin="12,0,0,0" FontSize="16" Foreground="{DynamicResource SubBrush}" IsHitTestVisible="False" VerticalAlignment="Center" Text="O que você quer fazer? (ex.: juntar PDF, MP3, histórico)"/>
+            </Grid>
+            <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,0,0,6"/>
+            <ListBox x:Name="PaletteList" MaxHeight="380" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource InkBrush}" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <Grid Margin="4,5">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <Border Width="30" Height="30" CornerRadius="8" Background="{DynamicResource SecBgBrush}">
+                      <TextBlock Text="{Binding Ico}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="{DynamicResource SecFgBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock Grid.Column="1" Text="{Binding Nome}" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="14"/>
+                    <TextBlock Grid.Column="2" Text="{Binding Onde}" Margin="10,0,6,0" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource SubBrush}"/>
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock x:Name="PaletteEmpty" Text="Nada encontrado. Tente outra palavra." Style="{StaticResource Sub}" Margin="10,8" Visibility="Collapsed"/>
+            <TextBlock Text="Enter abre   •   ↑ ↓ escolhem   •   Esc fecha" FontSize="11" Foreground="{DynamicResource SubBrush}" Margin="8,8,0,2"/>
+          </StackPanel>
+        </Border>
+      </Grid>
     </Grid>
   </Grid>
 </Window>

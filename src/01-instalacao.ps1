@@ -14,7 +14,7 @@ static class HarryLauncher {
             string dir = AppDomain.CurrentDomain.BaseDirectory;
             string script = Path.Combine(dir, "HarryDownloads.ps1");
             string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
-            string extra = args.Length > 0 ? " " + string.Join(" ", args) : "";
+            string extra = ""; foreach (string a in args) { extra += " " + ((a.Length == 0 || a.IndexOfAny(new char[] { ' ', '"', '\t' }) >= 0) ? "\"" + a.Replace("\"", "\\\"") + "\"" : a); }
             ProcessStartInfo psi = new ProcessStartInfo(ps, "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File \"" + script + "\"" + extra);
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;

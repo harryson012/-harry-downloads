@@ -70,7 +70,7 @@ $ui.OptM4a.Add_Checked({ Update-FormatUi })
 
 function Show-Panel([string]$name) {
     if ($name -ne 'PanelTutorials' -and $script:playing) { $ui.Player.Pause(); $script:playing = $false; Set-Btn $ui.TutPlayBtn 0xE768 'Continuar' }
-    foreach ($pn in @('PanelDownload', 'PanelSend', 'PanelPdf', 'PanelChannels', 'PanelHistory', 'PanelMovies', 'PanelWatch', 'PanelTutorials', 'PanelSettings', 'PanelOwner')) {
+    foreach ($pn in @('PanelDownload', 'PanelSend', 'PanelPdf', 'PanelConv', 'PanelChannels', 'PanelHistory', 'PanelMovies', 'PanelWatch', 'PanelTutorials', 'PanelSettings', 'PanelOwner')) {
         $ui[$pn].Visibility = if ($pn -eq $name) { 'Visible' } else { 'Collapsed' }
     }
 }
@@ -82,6 +82,7 @@ $ui.NavHistory.Add_Checked({ Show-Panel 'PanelHistory' })
 $ui.NavChannels.Add_Checked({ Show-Panel 'PanelChannels' })
 $ui.NavSend.Add_Checked({ Show-Panel 'PanelSend' })
 $ui.NavPdf.Add_Checked({ Show-Panel 'PanelPdf' })
+$ui.NavConv.Add_Checked({ Show-Panel 'PanelConv' })
 $ui.NavOwner.Add_Checked({ Show-Panel 'PanelOwner'; if (-not $script:ownLoaded) { Start-OwnerStats } })
 $ui.NavTutorials.Add_Checked({ Show-Panel 'PanelTutorials' })
 
@@ -229,9 +230,8 @@ $ui.DownloadBtn.Add_Click({
 
 # Fila: botões
 $ui.QueueList.ItemsSource = $script:queue
-$ui.QRemoveBtn.Add_Click({
-    $it = $ui.QueueList.SelectedItem
-    if (-not $it) { [void](Show-Msg 'Clique primeiro em um item da fila.'); return }
+function Remove-QItem($it) {
+    if (-not $it) { return }
     if ($it.State -eq 'running') {
         if ((Show-Msg 'Esse item está sendo baixado agora. Cancelar o download?' 'Question' 'YesNo') -eq 'Yes') {
             foreach ($r in @($script:running.Values)) { if ([object]::ReferenceEquals($r.Item, $it)) { Cancel-Job $r } }
@@ -240,6 +240,17 @@ $ui.QRemoveBtn.Add_Click({
     }
     [void]$script:queue.Remove($it)
     if ($script:queue.Count -eq 0) { $ui.QueueCard.Visibility = 'Collapsed' }
+}
+$ui.QRemoveBtn.Add_Click({
+    $it = $ui.QueueList.SelectedItem
+    if (-not $it) { [void](Show-Msg 'Clique primeiro em um item da fila.'); return }
+    Remove-QItem $it
+})
+# O "X" de cada cartão da fila
+$ui.QueueList.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, [System.Windows.RoutedEventHandler]{
+    param($s, $e)
+    $b = $e.OriginalSource
+    if ($b -is [System.Windows.Controls.Button] -and $b.DataContext -is [HarryItem]) { $e.Handled = $true; Remove-QItem $b.DataContext }
 })
 $ui.QClearBtn.Add_Click({
     foreach ($it in @($script:queue | Where-Object { $_.State -in @('done', 'error', 'canceled') })) { [void]$script:queue.Remove($it) }
@@ -496,6 +507,7 @@ $ui.UninstallBtn.Add_Click({
     }
     Remove-Item -LiteralPath $AppDir -Recurse -Force -ErrorAction SilentlyContinue
     try { Set-Autostart $false } catch {}
+    try { Set-ContextMenu $false } catch {}
     [void](Show-Msg 'Harry Downloads foi desinstalado.')
     Quit-App
 })

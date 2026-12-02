@@ -23,6 +23,8 @@ function Handle-Msg($m) {
         'thumb' { $x = $ui.SendList.SelectedItem; if ($m.File -and $x -and $x.Path -eq $m.Src) { Set-SendThumbImage $m.File } elseif ($x -and $x.Path -eq $m.Src) { $ui.SendThumbText.Text = 'Sem prévia' } }
         'xdone' { Handle-XDone $m }
         'pdfdone' { Handle-PdfDone $m }
+        'convprog' { Handle-ConvProg $m }
+        'convdone' { Handle-ConvDone $m }
         'pdfpages' { Handle-PdfPages $m }
         'pdfthumb' { Handle-PdfThumb $m }
         'pdfprog' { if ($script:pdfBusy) { $ui.PdfStatus.Text = $m.S } elseif ($ui.PdfModeEdit.IsChecked) { $ui.PdfEditInfo.Text = $m.S } }
@@ -158,9 +160,25 @@ function Handle-Msg($m) {
     }
 }
 
+# Barra de status: a barrinha só aparece quando algo está acontecendo, e os avisos somem sozinhos
+$script:statusAt = Get-Date
+$script:statusTick = 0
+try {
+    $dpd = [System.ComponentModel.DependencyPropertyDescriptor]::FromProperty([System.Windows.Controls.TextBlock]::TextProperty, [System.Windows.Controls.TextBlock])
+    $dpd.AddValueChanged($ui.StatusText, [EventHandler]{ $script:statusAt = Get-Date })
+} catch {}
+function Update-StatusBar {
+    $active = (Is-Downloading) -or $ui.Progress.IsIndeterminate -or $script:busy
+    $ui.Progress.Visibility = if ($active) { 'Visible' } else { 'Collapsed' }
+    $ui.CancelBtn.Visibility = if ($ui.CancelBtn.IsEnabled) { 'Visible' } else { 'Collapsed' }
+    if (-not $active -and $ui.StatusText.Text -ne 'Pronto.' -and ((Get-Date) - $script:statusAt).TotalSeconds -gt 12) { $ui.StatusText.Text = 'Pronto.' }
+    try { Test-ScheduleDue } catch {}
+    if (($script:statusTick % 16) -eq 0) { try { [void](Process-Inbox) } catch {} }
+}
 $timer = New-Object System.Windows.Threading.DispatcherTimer
 $timer.Interval = [TimeSpan]::FromMilliseconds(120)
 $timer.Add_Tick({
+    if ((++$script:statusTick % 4) -eq 0) { try { Update-StatusBar } catch {} }
     try {
         if ($ui.Player.Source -and $ui.Player.NaturalDuration.HasTimeSpan) {
             $tot = $ui.Player.NaturalDuration.TimeSpan.TotalSeconds
@@ -169,7 +187,7 @@ $timer.Add_Tick({
             $ui.TutTime.Text = (Format-Time $ui.TutSlider.Value) + ' / ' + (Format-Time $tot)
         }
     } catch {}
-    try { if ($script:showEvent -and $script:showEvent.WaitOne(0)) { Show-Main } } catch {}
+    try { if ($script:showEvent -and $script:showEvent.WaitOne(0)) { Show-Main; try { [void](Process-Inbox) } catch {} } } catch {}
     $msg = $null
     while ($sync.Queue.TryDequeue([ref]$msg)) {
         try { Handle-Msg $msg } catch { Write-LogFile "Erro ao tratar mensagem '$($msg.T)': $($_.Exception.Message) (linha $($_.InvocationInfo.ScriptLineNumber))" }
@@ -185,6 +203,11 @@ $timer.Add_Tick({
                 $msg = $null
                 while ($sync.Queue.TryDequeue([ref]$msg)) { try { Handle-Msg $msg } catch {} }
                 if ($script:sending) { Handle-XDone @{ T = 'xdone'; Ok = $false; Msg = 'Erro inesperado no envio. Veja os detalhes técnicos.' } }
+            }
+            if ($j.Kind -eq 'conv' -and $script:convBusy) {
+                $msg = $null
+                while ($sync.Queue.TryDequeue([ref]$msg)) { try { Handle-Msg $msg } catch {} }
+                if ($script:convBusy) { Handle-ConvDone @{ T = 'convdone'; Res = @(); Cancel = $false } ; $ui.ConvStatus.Text = '⚠  Erro inesperado na conversão. Veja os detalhes técnicos.' }
             }
             if ($j.Kind -eq 'pdfop' -and $script:pdfBusy) {
                 $msg = $null

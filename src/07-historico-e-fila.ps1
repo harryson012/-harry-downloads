@@ -44,6 +44,8 @@ function New-QItem($url, $mode, $q, $br, $pl, $subs, $items, $cs, $ce, $title) {
     if ($items) { $k += ' • vídeos escolhidos' } elseif ($pl) { $k += ' • playlist' }
     if ($cs -or $ce) { $k += " • trecho $(if ($cs) { $cs } else { '0:00' })–$(if ($ce) { $ce } else { 'fim' })" }
     $it.Kind = $k
+    $it.Glyph = if ($mode -eq 'video') { [string][char]0xE714 } else { [string][char]0xEC4F }
+    if ($script:pv -and $script:pv.Thumb -and $script:pv.Url -eq $url) { $it.Thumb = [string]$script:pv.Thumb }
     $it.Title = $title
     $it.State = 'pending'
     $it.Status = 'Aguardando'
@@ -104,6 +106,13 @@ function Start-QueueJob($it) {
 $script:jobSeq = 0
 function Pump-Queue {
     if (-not $script:toolsReady -or $script:dlRunning) { return }
+    if ($script:schedAt -and (Get-Date) -lt $script:schedAt) {
+        $np = @($script:queue | Where-Object { $_.State -eq 'pending' }).Count
+        foreach ($q in $script:queue) { if ($q.State -eq 'pending') { $q.Status = "Agendado para $($script:schedAt.ToString('HH:mm'))" } }
+        if ($np -gt 0 -and $script:running.Count -eq 0) { $ui.StatusText.Text = "Fila agendada: $np download(s) começam às $($script:schedAt.ToString('HH:mm'))." }
+        if ($script:running.Count -gt 0) { Set-Busy $true; Update-QueueStatus }
+        return
+    }
     $max = [Math]::Min(3, [Math]::Max(1, [int]$script:Cfg.Parallel))
     while ($script:running.Count -lt $max) {
         $next = $null
