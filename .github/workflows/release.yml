@@ -16,6 +16,8 @@ jobs:
       - name: Abrir o programa no Windows e testar cada parte
         shell: powershell
         run: |
+          # Igual ao pacote publicado: as partes internas já vêm prontas ao lado do programa
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PWD\HarryDownloads.ps1" -BuildTypes "$PWD"
           $p = Start-Process powershell.exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', "$PWD\HarryDownloads.ps1", '-SelfTest' -PassThru
           if (-not $p.WaitForExit(240000)) { try { $p.Kill() } catch {}; Write-Host 'O programa travou durante o teste.'; exit 1 }
           $f = Join-Path $env:TEMP 'harry-selftest.txt'
@@ -92,11 +94,13 @@ jobs:
           [IO.File]::WriteAllText("$env:RUNNER_TEMP\VersaoLancador.cs", $modelo.Replace('{VERSAO}', $v).Replace('{TITULO}', 'Harry Downloads'))
           [IO.File]::WriteAllText("$env:RUNNER_TEMP\VersaoInstalador.cs", $modelo.Replace('{VERSAO}', $v).Replace('{TITULO}', 'Instalador do Harry Downloads'))
           New-Item -ItemType Directory -Force -Path saida | Out-Null
-          & $csc /nologo /target:winexe /optimize+ "/out:saida\Harry Downloads.exe" /win32icon:HarryDownloads-icone.ico /r:System.Windows.Forms.dll instalador\Lancador.cs "$env:RUNNER_TEMP\VersaoLancador.cs"
+          & $csc /nologo /target:winexe /optimize+ "/out:saida\Harry Downloads.exe" /win32icon:HarryDownloads-icone.ico /r:System.Windows.Forms.dll /r:System.Drawing.dll instalador\Lancador.cs "$env:RUNNER_TEMP\VersaoLancador.cs"
           if ($LASTEXITCODE -ne 0) { throw 'Falha ao compilar o lançador' }
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PWD\HarryDownloads.ps1" -BuildTypes "$PWD\saida"
+          if (-not (Get-ChildItem saida -Filter 'HarryTypes-*.dll')) { throw 'Falha ao preparar as partes internas' }
           $st = Join-Path $env:RUNNER_TEMP 'pacote'
           New-Item -ItemType Directory -Force -Path $st | Out-Null
-          Copy-Item 'HarryDownloads.ps1', 'Instalar Harry Downloads.bat', 'Diagnosticar Harry Downloads.bat', 'HarryDownloads-icone.ico', 'saida\Harry Downloads.exe' -Destination $st
+          Copy-Item 'HarryDownloads.ps1', 'Instalar Harry Downloads.bat', 'Diagnosticar Harry Downloads.bat', 'HarryDownloads-icone.ico', 'saida\Harry Downloads.exe', 'saida\HarryTypes-*.dll' -Destination $st
           Copy-Item 'tutoriais' -Destination $st -Recurse
           $zip = Join-Path $env:RUNNER_TEMP 'pacote.zip'
           [IO.Compression.ZipFile]::CreateFromDirectory($st, $zip)
@@ -122,6 +126,9 @@ jobs:
           if ($p.ExitCode -ne 0) { throw 'O instalador falhou' }
           if (-not (Test-Path (Join-Path $app 'HarryDownloads.ps1'))) { throw 'O programa não foi instalado' }
           if (-not (Test-Path (Join-Path $app 'tutoriais\08-canais-seguidos.mp4'))) { throw 'Os tutoriais não foram instalados' }
+          if (-not (Get-ChildItem (Join-Path $app 'cache') -Filter 'HarryTypes-*.dll' -ErrorAction SilentlyContinue)) { throw 'As partes internas prontas não foram instaladas' }
+          $hl = Join-Path $app 'logs\harry.log'
+          if (Test-Path $hl) { Select-String -Path $hl -Pattern 'Janela aberta' | Select-Object -Last 2 | ForEach-Object { Write-Host "ABERTURA_DEPOIS_DE_INSTALAR: $($_.Line)" } }
       - name: Testar quando o antivírus bloqueia o lançador (Acesso negado)
         shell: powershell
         run: |
@@ -147,6 +154,7 @@ jobs:
           path: |
             saida/HarryDownloads-Instalador.exe
             saida/Harry Downloads.exe
+            saida/HarryTypes-*.dll
 
       # Assinatura digital gratuita (SignPath Foundation). Fica desligada até o projeto ser aprovado
       # e as variáveis SIGNPATH_ORGANIZATION_ID / segredo SIGNPATH_API_TOKEN serem criados no GitHub.
@@ -233,7 +241,8 @@ jobs:
       - name: Montar zip e publicar
         if: steps.ver.outputs.existe == '0' && github.ref == 'refs/heads/main'
         run: |
-          zip -q -r HarryDownloads.zip HarryDownloads.ps1 "Instalar Harry Downloads.bat" "Diagnosticar Harry Downloads.bat" HarryDownloads-icone.ico "Harry Downloads.exe" tutoriais
+          ls HarryTypes-*.dll
+          zip -q -r HarryDownloads.zip HarryDownloads.ps1 "Instalar Harry Downloads.bat" "Diagnosticar Harry Downloads.bat" HarryDownloads-icone.ico "Harry Downloads.exe" HarryTypes-*.dll tutoriais
           gh release create "v${{ steps.ver.outputs.versao }}" HarryDownloads.zip HarryDownloads-Instalador.exe \
             --title "Harry Downloads ${{ steps.ver.outputs.versao }}" \
             --notes-file notas.md

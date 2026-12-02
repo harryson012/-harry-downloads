@@ -89,6 +89,15 @@ function Extract-Tutorials([string]$zipPath) {
         try {
             $dt = Join-Path $AppDir 'tutoriais'
             foreach ($en in $zip.Entries) {
+                if ($en.FullName -like 'HarryTypes-*.dll' -and $en.FullName -notlike '*/*') {
+                    try {
+                        $cd = Join-Path $AppDir 'cache'
+                        New-Item -ItemType Directory -Force -Path $cd | Out-Null
+                        $dd = Join-Path $cd $en.Name
+                        if (-not (Test-Path -LiteralPath $dd)) { $st = $en.Open(); $fs = [IO.File]::Create($dd); try { $st.CopyTo($fs) } finally { $fs.Dispose(); $st.Dispose() } }
+                    } catch {}
+                    continue
+                }
                 if ($en.FullName -eq 'Harry Downloads.exe') {
                     try {
                         $st = $en.Open(); $fs = [IO.File]::Create((Join-Path $AppDir 'Harry Downloads.exe'))

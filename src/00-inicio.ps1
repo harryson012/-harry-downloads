@@ -7,13 +7,17 @@
     Instalar:  powershell -ExecutionPolicy Bypass -File HarryDownloads.ps1 -Install
     Ou simplesmente dê dois cliques em "Instalar Harry Downloads.bat".
 #>
-param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest, [string]$Acao, [string]$Arquivo)
+param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest, [string]$Acao, [string]$Arquivo, [string]$BuildTypes)
 $script:t0 = [Diagnostics.Stopwatch]::StartNew()
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.13.1'
+$AppVersion = '1.13.2'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.13.2' = @(
+        'Abre mais rápido: as partes internas já vêm prontas, então a primeira abertura depois de instalar ou atualizar não demora mais que as outras.',
+        'Ao clicar no ícone aparece na hora uma telinha "Abrindo...", até a janela do programa ficar pronta.'
+    )
     '1.13.1' = @(
         'Converter: nova opção "Diminuir vídeo", que comprime o vídeo para caber num tamanho (16 MB, 25 MB do Gmail, 50 MB, 100 MB ou outro).',
         'Também no botão direito do mouse em vídeos: "Diminuir vídeo (WhatsApp, e-mail)".'

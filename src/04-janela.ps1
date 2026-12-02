@@ -29,7 +29,7 @@ if ($Acao -and $Arquivo) {
 }
 # Só um Harry Downloads aberto por vez: se já houver um, ele aparece e este fecha
 $script:instMutex = $null
-if (-not $SelfTest -and -not $Diagnose) {
+if (-not $SelfTest -and -not $Diagnose -and -not $BuildTypes) {
     $script:instMutex = New-Object System.Threading.Mutex($false, 'HarryDownloads.Instancia')
     $got = $false
     try { $got = $script:instMutex.WaitOne(0) } catch { $got = $true }
@@ -98,13 +98,35 @@ namespace HarryNative {
     }
 }
 "@
+function Get-HarryTypesName {
+    $hash = [BitConverter]::ToString((New-Object Security.Cryptography.SHA1Managed).ComputeHash([Text.Encoding]::UTF8.GetBytes($HarryTypesCode.Replace("`r`n", "`n")))).Replace('-', '').Substring(0, 12)
+    return "HarryTypes-$hash.dll"
+}
+if ($BuildTypes) {
+    # Usado pelo GitHub ao montar o pacote: deixa as partes internas prontas
+    New-Item -ItemType Directory -Force -Path $BuildTypes | Out-Null
+    $saida = Join-Path (Resolve-Path $BuildTypes) (Get-HarryTypesName)
+    Add-Type -TypeDefinition $HarryTypesCode -OutputAssembly $saida -OutputType Library
+    Write-Host "Criado: $saida"
+    exit
+}
 function Import-HarryTypes {
     if ('HarryItem' -as [type]) { return }
-    $hash = [BitConverter]::ToString((New-Object Security.Cryptography.SHA1Managed).ComputeHash([Text.Encoding]::UTF8.GetBytes($HarryTypesCode))).Replace('-', '').Substring(0, 12)
+    $nome = Get-HarryTypesName
     $dir = Join-Path $AppDir 'cache'
-    $dll = Join-Path $dir "HarryTypes-$hash.dll"
+    $dll = Join-Path $dir $nome
     try {
-        if (Test-Path -LiteralPath $dll) { Add-Type -Path $dll; return }
+        if (-not (Test-Path -LiteralPath $dll)) {
+            # Veio pronto no pacote (ao lado do programa)?
+            $pronto = Join-Path $PSScriptRoot $nome
+            if (Test-Path -LiteralPath $pronto) {
+                New-Item -ItemType Directory -Force -Path $dir | Out-Null
+                Get-ChildItem -LiteralPath $dir -Filter 'HarryTypes-*.dll' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+                Copy-Item -LiteralPath $pronto -Destination $dll -Force
+            }
+        }
+        if (Test-Path -LiteralPath $dll) { Add-Type -Path $dll; $script:typesFrom = 'pronto'; return }
+        $script:typesFrom = 'compilado'
         New-Item -ItemType Directory -Force -Path $dir | Out-Null
         Get-ChildItem -LiteralPath $dir -Filter 'HarryTypes-*.dll' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
         Add-Type -TypeDefinition $HarryTypesCode -OutputAssembly $dll -OutputType Library
@@ -113,7 +135,9 @@ function Import-HarryTypes {
         if (-not ('HarryItem' -as [type])) { Add-Type -TypeDefinition $HarryTypesCode }
     }
 }
+$script:typesFrom = 'já carregado'
 try { Import-HarryTypes } catch {}
+$script:tTypes = $script:t0.ElapsedMilliseconds
 # Esconde a janela preta do PowerShell e faz a barra de tarefas usar o ícone do
 # Harry Downloads (em vez do ícone do PowerShell) enquanto o programa estiver aberto
 try {
@@ -1690,6 +1714,7 @@ try {
 '@
 
 $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
+$script:tXaml = $script:t0.ElapsedMilliseconds
 $ui = @{}
 foreach ($node in $xaml.SelectNodes("//*[@*[local-name()='Name']]")) {
     $n = $node.GetAttribute('Name', 'http://schemas.microsoft.com/winfx/2006/xaml')

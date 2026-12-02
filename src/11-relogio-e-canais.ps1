@@ -6,7 +6,12 @@ function Quit-App {
 }
 
 # ---------- Ícone perto do relógio ----------
+function Signal-Opened {
+    # Avisa o "Harry Downloads.exe" para fechar a telinha "Abrindo..."
+    try { $ev = [System.Threading.EventWaitHandle]::OpenExisting('HarryDownloads.Aberto'); [void]$ev.Set(); $ev.Dispose() } catch {}
+}
 function Show-Main {
+    Signal-Opened
     try {
         if (-not $win.IsVisible) { $win.Show() }
         if ($win.WindowState -eq 'Minimized') { $win.WindowState = 'Normal' }

@@ -92,7 +92,10 @@ $ui.CtxMenuChk.Add_Click({
     try { Set-ContextMenu $on; $script:Cfg.CtxMenu = $on; Save-Config }
     catch { $ui.CtxMenuChk.IsChecked = -not $on; [void](Show-Msg "Não consegui mudar isso: $($_.Exception.Message)" 'Warning') }
 })
-if ($script:Cfg.CtxMenu -and -not $SelfTest) { try { Set-ContextMenu $true } catch { Write-LogFile "Menu do botão direito: $($_.Exception.Message)" } }
+if ($script:Cfg.CtxMenu -and -not $SelfTest) {
+    # Depois da janela aparecer, para não atrasar a abertura
+    [void]$win.Dispatcher.BeginInvoke([Action]{ try { Set-ContextMenu $true } catch { Write-LogFile "Menu do botão direito: $($_.Exception.Message)" } }, [System.Windows.Threading.DispatcherPriority]::ApplicationIdle)
+}
 
 # Pedidos vindos do botão direito do mouse (cada arquivo chega num arquivinho em "entrada")
 function Open-WithAction([string]$a, [string[]]$files) {

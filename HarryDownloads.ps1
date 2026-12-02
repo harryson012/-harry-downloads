@@ -7,13 +7,17 @@
     Instalar:  powershell -ExecutionPolicy Bypass -File HarryDownloads.ps1 -Install
     Ou simplesmente dê dois cliques em "Instalar Harry Downloads.bat".
 #>
-param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest, [string]$Acao, [string]$Arquivo)
+param([switch]$Install, [switch]$Diagnose, [switch]$Tray, [switch]$SelfTest, [string]$Acao, [string]$Arquivo, [string]$BuildTypes)
 $script:t0 = [Diagnostics.Stopwatch]::StartNew()
 
 $AppName    = 'Harry Downloads'
-$AppVersion = '1.13.1'
+$AppVersion = '1.13.2'
 # O que mudou em cada versão (aparece na tela "Novidades" e nas notas da release)
 $Novidades = [ordered]@{
+    '1.13.2' = @(
+        'Abre mais rápido: as partes internas já vêm prontas, então a primeira abertura depois de instalar ou atualizar não demora mais que as outras.',
+        'Ao clicar no ícone aparece na hora uma telinha "Abrindo...", até a janela do programa ficar pronta.'
+    )
     '1.13.1' = @(
         'Converter: nova opção "Diminuir vídeo", que comprime o vídeo para caber num tamanho (16 MB, 25 MB do Gmail, 50 MB, 100 MB ou outro).',
         'Também no botão direito do mouse em vídeos: "Diminuir vídeo (WhatsApp, e-mail)".'
@@ -133,13 +137,21 @@ if (-not (Test-Path -LiteralPath $IconPath)) { $IconPath = Join-Path $PSScriptRo
 $LauncherCode = @'
 using System;
 using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
+using System.Threading;
 using System.Windows.Forms;
 
 static class HarryLauncher {
     [STAThread]
     static void Main(string[] args) {
+        Process proc = null;
+        EventWaitHandle aberto = null;
+        bool tray = false;
+        foreach (string a in args) { if (string.Equals(a, "-Tray", StringComparison.OrdinalIgnoreCase)) tray = true; }
         try {
+            if (!tray) { try { aberto = new EventWaitHandle(false, EventResetMode.ManualReset, "HarryDownloads.Aberto"); aberto.Reset(); } catch { aberto = null; } }
             string dir = AppDomain.CurrentDomain.BaseDirectory;
             string script = Path.Combine(dir, "HarryDownloads.ps1");
             string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
@@ -148,10 +160,56 @@ static class HarryLauncher {
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             psi.WorkingDirectory = dir;
-            Process.Start(psi);
+            proc = Process.Start(psi);
         } catch (Exception ex) {
             MessageBox.Show("Nao foi possivel abrir o Harry Downloads:\n" + ex.Message, "Harry Downloads");
+            return;
         }
+        if (tray || aberto == null || proc == null) return;
+        try { Splash(proc, aberto); } catch { }
+    }
+
+    static void Splash(Process proc, EventWaitHandle aberto) {
+        Application.EnableVisualStyles();
+        Color fundo = Color.FromArgb(0x1B, 0x17, 0x30), roxo = Color.FromArgb(0x6C, 0x4D, 0xF6);
+        Form f = new Form();
+        f.FormBorderStyle = FormBorderStyle.None;
+        f.StartPosition = FormStartPosition.CenterScreen;
+        f.ClientSize = new Size(380, 128);
+        f.BackColor = fundo;
+        f.Text = "Harry Downloads";
+        f.ShowInTaskbar = true;
+        try { f.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+        GraphicsPath gp = new GraphicsPath();
+        int r = 18, w = 380, h = 128;
+        gp.AddArc(0, 0, r, r, 180, 90); gp.AddArc(w - r, 0, r, r, 270, 90); gp.AddArc(w - r, h - r, r, r, 0, 90); gp.AddArc(0, h - r, r, r, 90, 90); gp.CloseFigure();
+        f.Region = new Region(gp);
+        Label logo = new Label();
+        logo.Text = "↓"; logo.TextAlign = ContentAlignment.MiddleCenter;
+        logo.Font = new Font("Segoe UI", 22, FontStyle.Bold); logo.ForeColor = Color.White; logo.BackColor = roxo;
+        logo.SetBounds(28, 34, 54, 54);
+        Label t1 = new Label();
+        t1.Text = "Harry Downloads"; t1.Font = new Font("Segoe UI", 16, FontStyle.Bold); t1.ForeColor = Color.White; t1.BackColor = fundo;
+        t1.SetBounds(98, 30, 270, 34);
+        Label t2 = new Label();
+        t2.Text = "Abrindo..."; t2.Font = new Font("Segoe UI", 10); t2.ForeColor = Color.FromArgb(0xA9, 0xA4, 0xC0); t2.BackColor = fundo;
+        t2.SetBounds(100, 66, 260, 24);
+        Panel trilho = new Panel(); trilho.BackColor = Color.FromArgb(0x2E, 0x27, 0x50); trilho.SetBounds(0, 124, 380, 4);
+        Panel barra = new Panel(); barra.BackColor = roxo; barra.SetBounds(-90, 0, 90, 4);
+        trilho.Controls.Add(barra);
+        f.Controls.Add(logo); f.Controls.Add(t1); f.Controls.Add(t2); f.Controls.Add(trilho);
+        Stopwatch sw = Stopwatch.StartNew();
+        System.Windows.Forms.Timer tm = new System.Windows.Forms.Timer();
+        tm.Interval = 30;
+        tm.Tick += delegate {
+            barra.Left = (int)((sw.ElapsedMilliseconds / 3) % 470) - 90;
+            if (sw.ElapsedMilliseconds > 8000) t2.Text = "Abrindo... (a primeira vez depois de atualizar demora um pouco mais)";
+            bool fim;
+            try { fim = aberto.WaitOne(0) || proc.HasExited; } catch { fim = true; }
+            if (fim || sw.ElapsedMilliseconds > 90000) { tm.Stop(); f.Close(); }
+        };
+        f.Shown += delegate { tm.Start(); };
+        Application.Run(f);
     }
 }
 '@
@@ -175,6 +233,7 @@ function Build-Launcher([switch]$Local) {
         $cp.OutputAssembly = $exe
         [void]$cp.ReferencedAssemblies.Add('System.dll')
         [void]$cp.ReferencedAssemblies.Add('System.Windows.Forms.dll')
+        [void]$cp.ReferencedAssemblies.Add('System.Drawing.dll')
         $opts = '/target:winexe /optimize+'
         if (Test-Path -LiteralPath $ico) { $opts += " /win32icon:`"$ico`"" }
         $cp.CompilerOptions = $opts
@@ -191,7 +250,7 @@ function Build-Launcher([switch]$Local) {
             if (-not (Test-Path -LiteralPath $csc)) { $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
             $src = Join-Path $env:TEMP 'HarryLauncher.cs'
             [IO.File]::WriteAllText($src, $LauncherCode)
-            $a = @('/nologo', '/target:winexe', '/optimize+', "/out:$exe", '/r:System.Windows.Forms.dll')
+            $a = @('/nologo', '/target:winexe', '/optimize+', "/out:$exe", '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll')
             if (Test-Path -LiteralPath $ico) { $a += "/win32icon:$ico" }
             $out = & $csc @a $src 2>&1
             if ($LASTEXITCODE -ne 0) { $msgs += "csc: $($out -join ' ')" }
@@ -245,6 +304,12 @@ if ($Install) {
         New-Item -ItemType Directory -Force -Path $dt | Out-Null
         Copy-Item -Path (Join-Path $srcTut '*.mp4') -Destination $dt -Force
         Copy-Item -Path (Join-Path $srcTut '*.json') -Destination $dt -Force -ErrorAction SilentlyContinue
+    }
+    # Partes internas já prontas (vêm no pacote): a primeira abertura fica tão rápida quanto as outras
+    if ($PSScriptRoot -ne $AppDir) {
+        foreach ($dl in @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'HarryTypes-*.dll' -ErrorAction SilentlyContinue)) {
+            try { New-Item -ItemType Directory -Force -Path (Join-Path $AppDir 'cache') | Out-Null; Copy-Item -LiteralPath $dl.FullName -Destination (Join-Path $AppDir 'cache') -Force } catch {}
+        }
     }
     $exe = Build-Launcher
     try { Get-ChildItem -LiteralPath $AppDir -File | Unblock-File } catch {}
@@ -2049,7 +2114,7 @@ if ($Acao -and $Arquivo) {
 }
 # Só um Harry Downloads aberto por vez: se já houver um, ele aparece e este fecha
 $script:instMutex = $null
-if (-not $SelfTest -and -not $Diagnose) {
+if (-not $SelfTest -and -not $Diagnose -and -not $BuildTypes) {
     $script:instMutex = New-Object System.Threading.Mutex($false, 'HarryDownloads.Instancia')
     $got = $false
     try { $got = $script:instMutex.WaitOne(0) } catch { $got = $true }
@@ -2118,13 +2183,35 @@ namespace HarryNative {
     }
 }
 "@
+function Get-HarryTypesName {
+    $hash = [BitConverter]::ToString((New-Object Security.Cryptography.SHA1Managed).ComputeHash([Text.Encoding]::UTF8.GetBytes($HarryTypesCode.Replace("`r`n", "`n")))).Replace('-', '').Substring(0, 12)
+    return "HarryTypes-$hash.dll"
+}
+if ($BuildTypes) {
+    # Usado pelo GitHub ao montar o pacote: deixa as partes internas prontas
+    New-Item -ItemType Directory -Force -Path $BuildTypes | Out-Null
+    $saida = Join-Path (Resolve-Path $BuildTypes) (Get-HarryTypesName)
+    Add-Type -TypeDefinition $HarryTypesCode -OutputAssembly $saida -OutputType Library
+    Write-Host "Criado: $saida"
+    exit
+}
 function Import-HarryTypes {
     if ('HarryItem' -as [type]) { return }
-    $hash = [BitConverter]::ToString((New-Object Security.Cryptography.SHA1Managed).ComputeHash([Text.Encoding]::UTF8.GetBytes($HarryTypesCode))).Replace('-', '').Substring(0, 12)
+    $nome = Get-HarryTypesName
     $dir = Join-Path $AppDir 'cache'
-    $dll = Join-Path $dir "HarryTypes-$hash.dll"
+    $dll = Join-Path $dir $nome
     try {
-        if (Test-Path -LiteralPath $dll) { Add-Type -Path $dll; return }
+        if (-not (Test-Path -LiteralPath $dll)) {
+            # Veio pronto no pacote (ao lado do programa)?
+            $pronto = Join-Path $PSScriptRoot $nome
+            if (Test-Path -LiteralPath $pronto) {
+                New-Item -ItemType Directory -Force -Path $dir | Out-Null
+                Get-ChildItem -LiteralPath $dir -Filter 'HarryTypes-*.dll' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+                Copy-Item -LiteralPath $pronto -Destination $dll -Force
+            }
+        }
+        if (Test-Path -LiteralPath $dll) { Add-Type -Path $dll; $script:typesFrom = 'pronto'; return }
+        $script:typesFrom = 'compilado'
         New-Item -ItemType Directory -Force -Path $dir | Out-Null
         Get-ChildItem -LiteralPath $dir -Filter 'HarryTypes-*.dll' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
         Add-Type -TypeDefinition $HarryTypesCode -OutputAssembly $dll -OutputType Library
@@ -2133,7 +2220,9 @@ function Import-HarryTypes {
         if (-not ('HarryItem' -as [type])) { Add-Type -TypeDefinition $HarryTypesCode }
     }
 }
+$script:typesFrom = 'já carregado'
 try { Import-HarryTypes } catch {}
+$script:tTypes = $script:t0.ElapsedMilliseconds
 # Esconde a janela preta do PowerShell e faz a barra de tarefas usar o ícone do
 # Harry Downloads (em vez do ícone do PowerShell) enquanto o programa estiver aberto
 try {
@@ -3710,6 +3799,7 @@ try {
 '@
 
 $win = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
+$script:tXaml = $script:t0.ElapsedMilliseconds
 $ui = @{}
 foreach ($node in $xaml.SelectNodes("//*[@*[local-name()='Name']]")) {
     $n = $node.GetAttribute('Name', 'http://schemas.microsoft.com/winfx/2006/xaml')
@@ -3826,6 +3916,15 @@ function Extract-Tutorials([string]$zipPath) {
         try {
             $dt = Join-Path $AppDir 'tutoriais'
             foreach ($en in $zip.Entries) {
+                if ($en.FullName -like 'HarryTypes-*.dll' -and $en.FullName -notlike '*/*') {
+                    try {
+                        $cd = Join-Path $AppDir 'cache'
+                        New-Item -ItemType Directory -Force -Path $cd | Out-Null
+                        $dd = Join-Path $cd $en.Name
+                        if (-not (Test-Path -LiteralPath $dd)) { $st = $en.Open(); $fs = [IO.File]::Create($dd); try { $st.CopyTo($fs) } finally { $fs.Dispose(); $st.Dispose() } }
+                    } catch {}
+                    continue
+                }
                 if ($en.FullName -eq 'Harry Downloads.exe') {
                     try {
                         $st = $en.Open(); $fs = [IO.File]::Create((Join-Path $AppDir 'Harry Downloads.exe'))
@@ -5366,7 +5465,12 @@ function Quit-App {
 }
 
 # ---------- Ícone perto do relógio ----------
+function Signal-Opened {
+    # Avisa o "Harry Downloads.exe" para fechar a telinha "Abrindo..."
+    try { $ev = [System.Threading.EventWaitHandle]::OpenExisting('HarryDownloads.Aberto'); [void]$ev.Set(); $ev.Dispose() } catch {}
+}
 function Show-Main {
+    Signal-Opened
     try {
         if (-not $win.IsVisible) { $win.Show() }
         if ($win.WindowState -eq 'Minimized') { $win.WindowState = 'Normal' }
@@ -6952,7 +7056,10 @@ $ui.CtxMenuChk.Add_Click({
     try { Set-ContextMenu $on; $script:Cfg.CtxMenu = $on; Save-Config }
     catch { $ui.CtxMenuChk.IsChecked = -not $on; [void](Show-Msg "Não consegui mudar isso: $($_.Exception.Message)" 'Warning') }
 })
-if ($script:Cfg.CtxMenu -and -not $SelfTest) { try { Set-ContextMenu $true } catch { Write-LogFile "Menu do botão direito: $($_.Exception.Message)" } }
+if ($script:Cfg.CtxMenu -and -not $SelfTest) {
+    # Depois da janela aparecer, para não atrasar a abertura
+    [void]$win.Dispatcher.BeginInvoke([Action]{ try { Set-ContextMenu $true } catch { Write-LogFile "Menu do botão direito: $($_.Exception.Message)" } }, [System.Windows.Threading.DispatcherPriority]::ApplicationIdle)
+}
 
 # Pedidos vindos do botão direito do mouse (cada arquivo chega num arquivinho em "entrada")
 function Open-WithAction([string]$a, [string[]]$files) {
@@ -7075,7 +7182,11 @@ $win.Add_PreviewKeyDown({
 $ui.UpdateText.Text = "Versão instalada: $AppVersion. O programa procura versões novas pela internet e se atualiza sozinho."
 $script:updateChecked = $false
 $win.Add_ContentRendered({
-    if (-not $script:openMs) { $script:openMs = $script:t0.ElapsedMilliseconds; Write-LogFile "Janela aberta em $($script:openMs) ms." }
+    if (-not $script:openMs) {
+        $script:openMs = $script:t0.ElapsedMilliseconds
+        Signal-Opened
+        Write-LogFile "Janela aberta em $($script:openMs) ms (partes internas: $($script:typesFrom) em $($script:tTypes) ms; janela montada em $($script:tXaml) ms)."
+    }
     if ($script:updateChecked) { return }
     $script:updateChecked = $true
     try { Ensure-Tutorials } catch {}
@@ -7519,7 +7630,7 @@ if ($SelfTest) {
             if ($ui.OwnDevices.Text -ne '7' -or $ui.OwnInstalls.Text -ne '5' -or $ui.OwnUpdates.Text -ne '12') { throw "números errados: $($ui.OwnDevices.Text)/$($ui.OwnInstalls.Text)/$($ui.OwnUpdates.Text)" }
             Set-OwnerTab $false
         }
-        Self-Step 'tempo de abertura' { $script:selfLog.Add("INFO  janela aberta em $($script:openMs) ms") }
+        Self-Step 'tempo de abertura' { $script:selfLog.Add("INFO  janela aberta em $($script:openMs) ms (partes internas: $($script:typesFrom) em $($script:tTypes) ms; janela montada em $($script:tXaml) ms)") }
         Self-Step 'fotos da tela' {
             $dir = Join-Path $env:TEMP 'harry-capturas'
             New-Item -ItemType Directory -Force -Path $dir | Out-Null

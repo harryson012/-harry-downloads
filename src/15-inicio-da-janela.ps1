@@ -2,7 +2,11 @@
 $ui.UpdateText.Text = "Versão instalada: $AppVersion. O programa procura versões novas pela internet e se atualiza sozinho."
 $script:updateChecked = $false
 $win.Add_ContentRendered({
-    if (-not $script:openMs) { $script:openMs = $script:t0.ElapsedMilliseconds; Write-LogFile "Janela aberta em $($script:openMs) ms." }
+    if (-not $script:openMs) {
+        $script:openMs = $script:t0.ElapsedMilliseconds
+        Signal-Opened
+        Write-LogFile "Janela aberta em $($script:openMs) ms (partes internas: $($script:typesFrom) em $($script:tTypes) ms; janela montada em $($script:tXaml) ms)."
+    }
     if ($script:updateChecked) { return }
     $script:updateChecked = $true
     try { Ensure-Tutorials } catch {}
@@ -446,7 +450,7 @@ if ($SelfTest) {
             if ($ui.OwnDevices.Text -ne '7' -or $ui.OwnInstalls.Text -ne '5' -or $ui.OwnUpdates.Text -ne '12') { throw "números errados: $($ui.OwnDevices.Text)/$($ui.OwnInstalls.Text)/$($ui.OwnUpdates.Text)" }
             Set-OwnerTab $false
         }
-        Self-Step 'tempo de abertura' { $script:selfLog.Add("INFO  janela aberta em $($script:openMs) ms") }
+        Self-Step 'tempo de abertura' { $script:selfLog.Add("INFO  janela aberta em $($script:openMs) ms (partes internas: $($script:typesFrom) em $($script:tTypes) ms; janela montada em $($script:tXaml) ms)") }
         Self-Step 'fotos da tela' {
             $dir = Join-Path $env:TEMP 'harry-capturas'
             New-Item -ItemType Directory -Force -Path $dir | Out-Null
